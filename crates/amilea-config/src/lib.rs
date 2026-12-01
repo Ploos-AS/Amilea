@@ -80,7 +80,10 @@ fn resolve_config_path(value: &str, config_dir: &Path) -> String {
             config_dir.join(candidate)
         }
     };
-    path.to_string_lossy().into_owned()
+    path.strip_prefix(".")
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,23 +317,23 @@ pub fn parse_fs_uae(input: &str) -> Result<FsUaeConfig, ConfigError> {
                     _ => ImportStatus::Unsupported,
                 }
             }
-            key if key.starts_with("hard_drive_") => {
-                match key["hard_drive_".len()..].parse::<u8>() {
-                    Ok(index) => {
-                        config
-                            .hard_drives
-                            .push((index, HardDriveKind::Image, value.clone()));
-                        ImportStatus::Supported
-                    }
-                    _ => ImportStatus::Unsupported,
-                }
-            }
             key if key.starts_with("hard_drive_directory_") => {
                 match key["hard_drive_directory_".len()..].parse::<u8>() {
                     Ok(index) => {
                         config
                             .hard_drives
                             .push((index, HardDriveKind::Directory, value.clone()));
+                        ImportStatus::Supported
+                    }
+                    _ => ImportStatus::Unsupported,
+                }
+            }
+            key if key.starts_with("hard_drive_") => {
+                match key["hard_drive_".len()..].parse::<u8>() {
+                    Ok(index) => {
+                        config
+                            .hard_drives
+                            .push((index, HardDriveKind::Image, value.clone()));
                         ImportStatus::Supported
                     }
                     _ => ImportStatus::Unsupported,
