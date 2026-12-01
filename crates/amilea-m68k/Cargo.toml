@@ -10,3 +10,7 @@ repository.workspace = true
 amilea-bus.workspace = true
 amilea-cia.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
