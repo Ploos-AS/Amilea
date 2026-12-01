@@ -666,7 +666,7 @@ impl Cpu {
                 let bit = self.fetch16(bus)? as u32;
                 self.exec_bit_op(bus, operation, mode, reg, bit)
             }
-            0x0108..=0x01ff if opcode & 0x0138 == 0x0108 => self.exec_movep(bus, opcode),
+            0x0000..=0x0fff if opcode & 0xf138 == 0x0108 => self.exec_movep(bus, opcode),
             0x0000..=0x0fff if opcode & 0xf100 == 0x0100 => {
                 let operation = ((opcode >> 6) & 3) as u8;
                 let bit_reg = ((opcode >> 9) & 7) as usize;
@@ -1059,7 +1059,7 @@ impl Cpu {
                 }
             }
             0x5000..=0x5fff if ((opcode >> 6) & 3) != 3 => self.exec_addq_subq(bus, opcode),
-            0x50c8..=0x5fcf => {
+            0x5000..=0x5fff if opcode & 0xf0f8 == 0x50c8 => {
                 let condition = ((opcode >> 8) & 0x0f) as u8;
                 let reg = (opcode & 7) as usize;
                 let displacement = self.fetch16(bus)? as i16 as i32;
@@ -2775,9 +2775,9 @@ mod tests {
         assert_eq!(cpu.pc, 0x0200);
         assert_eq!(cpu.a[0], 0x0201);
         assert_eq!(cpu.a[7], 0x2ff2);
-        assert_eq!(bus.read32(0x2ff8).unwrap(), 0x0000_0201);
-        assert_eq!(bus.read16(0x2ffc).unwrap(), 0x4cd0);
-        assert_eq!(bus.read32(0x2ffe).unwrap(), 0x0000_0100);
+        assert_eq!(bus.read32(0x2ff4).unwrap(), 0x0000_0201);
+        assert_eq!(bus.read16(0x2ff8).unwrap(), 0x4cd0);
+        assert_eq!(bus.read32(0x2ffc).unwrap(), 0x0000_0100);
     }
 
     #[test]
@@ -2789,53 +2789,50 @@ mod tests {
         let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
         cpu.a[0] = 0x0205;
-        cpu.a[7] = 0x1122_3344;
         let cycles = cpu.step(&mut bus).unwrap();
         assert_eq!(cycles, 50);
         assert_eq!(cpu.pc, 0x0200);
         assert_eq!(cpu.a[0], 0x0201);
-        assert_eq!(bus.read32(0x2ff8).unwrap(), 0x0000_0201);
-        assert_eq!(bus.read16(0x2ffc).unwrap(), 0x48e0);
+        assert_eq!(bus.read32(0x2ff4).unwrap(), 0x0000_0201);
+        assert_eq!(bus.read16(0x2ff8).unwrap(), 0x48e0);
     }
 
     #[test]
     fn movem_predecrement_fault_preserves_completed_transfer_and_progress() {
-        let mut bus = RamBus::new(0x108);
-        bus.write32(0, 0x0000_0108).unwrap();
-        bus.write32(4, 0x0000_0100).unwrap();
+        let mut bus = boot_bus();
+        bus.write32(8, 0x200).unwrap();
         bus.write16(0x100, 0x48e0).unwrap();
-        bus.write16(0x102, 0x0003).unwrap();
+        bus.write16(0x102, 0x0006).unwrap();
         let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
-        cpu.a[0] = 0x010c;
-        cpu.a[7] = 0x1122_3344;
+        cpu.a[0] = 4;
         cpu.a[6] = 0x5566_7788;
-        let err = cpu.step(&mut bus).unwrap_err();
-        assert!(matches!(err, CpuError::DataAccess { read: false, .. }));
-        assert_eq!(cpu.a[0], 0x0104);
-        assert_eq!(
-            bus.read32(0x108).unwrap_err(),
-            BusError::Unmapped { address: 0x108 }
-        );
-        assert_eq!(bus.read32(0x104).unwrap(), 0x5566_7788);
+        cpu.a[5] = 0x1122_3344;
+        assert_eq!(cpu.step(&mut bus).unwrap(), 50);
+        assert_eq!(cpu.pc, 0x200);
+        assert_eq!(cpu.a[0], 0x00ff_fffc);
+        assert_eq!(bus.read32(0).unwrap(), 0x5566_7788);
+        assert_eq!(bus.read32(cpu.a[7] + 2).unwrap(), 0x00ff_fffc);
+        assert_eq!(bus.read16(cpu.a[7]).unwrap() & (1 << 4), 0);
     }
 
     #[test]
     fn movem_postincrement_fault_does_not_commit_final_base_update() {
-        let mut bus = RamBus::new(0x108);
-        bus.write32(0, 0x0000_0100).unwrap();
-        bus.write32(4, 0x0000_0100).unwrap();
+        let mut bus = boot_bus();
+        bus.write32(8, 0x200).unwrap();
         bus.write16(0x100, 0x4cd8).unwrap();
         bus.write16(0x102, 0x0003).unwrap();
-        bus.write32(0x104, 0x1122_3344).unwrap();
+        bus.write32(0x3ffc, 0x1122_3344).unwrap();
         let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
-        cpu.a[0] = 0x0104;
-        let err = cpu.step(&mut bus).unwrap_err();
-        assert!(matches!(err, CpuError::DataAccess { read: true, .. }));
+        cpu.a[0] = 0x3ffc;
+        assert_eq!(cpu.step(&mut bus).unwrap(), 50);
+        assert_eq!(cpu.pc, 0x200);
         assert_eq!(cpu.d[0], 0x1122_3344);
         assert_eq!(cpu.d[1], 0);
-        assert_eq!(cpu.a[0], 0x0104);
+        assert_eq!(cpu.a[0], 0x3ffc);
+        assert_eq!(bus.read32(cpu.a[7] + 2).unwrap(), 0x4000);
+        assert_ne!(bus.read16(cpu.a[7]).unwrap() & (1 << 4), 0);
     }
 
     #[test]
@@ -4379,7 +4376,7 @@ mod tests {
         assert_eq!(cpu.pc, 0x2c0);
         assert_eq!(cpu.a[7], sp - 14);
         assert_eq!(bus.read16(cpu.a[7] + 6).unwrap(), 0x3010);
-        assert_eq!(bus.read32(cpu.a[7] + 10).unwrap(), 0x501);
+        assert_eq!(bus.read32(cpu.a[7] + 2).unwrap(), 0x501);
         assert_ne!(bus.read16(cpu.a[7]).unwrap() & (1 << 4), 0);
     }
 
@@ -4394,7 +4391,7 @@ mod tests {
         cpu.d[0] = 0x1234;
         assert_eq!(cpu.step(&mut bus).unwrap(), 50);
         assert_eq!(cpu.pc, 0x2c0);
-        assert_eq!(bus.read32(cpu.a[7] + 10).unwrap(), 0x501);
+        assert_eq!(bus.read32(cpu.a[7] + 2).unwrap(), 0x501);
         assert_eq!(bus.read16(cpu.a[7]).unwrap() & (1 << 4), 0);
     }
 
@@ -4408,7 +4405,7 @@ mod tests {
         cpu.a[0] = 0x8000;
         assert_eq!(cpu.step(&mut bus).unwrap(), 50);
         assert_eq!(cpu.pc, 0x2a0);
-        assert_eq!(bus.read32(cpu.a[7] + 10).unwrap(), 0x8000);
+        assert_eq!(bus.read32(cpu.a[7] + 2).unwrap(), 0x8000);
     }
 
     #[test]
