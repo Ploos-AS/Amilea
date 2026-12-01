@@ -303,3 +303,123 @@ fn active_stack_bank_is_captured_from_a7() {
     cpu.sr = 0;
     assert_eq!(RegisterState::capture(&cpu, 0xffff).usp, 0x8000);
 }
+
+#[derive(Deserialize)]
+struct ReferenceState {
+    d0: u32,
+    d1: u32,
+    d2: u32,
+    d3: u32,
+    d4: u32,
+    d5: u32,
+    d6: u32,
+    d7: u32,
+    a0: u32,
+    a1: u32,
+    a2: u32,
+    a3: u32,
+    a4: u32,
+    a5: u32,
+    a6: u32,
+    usp: u32,
+    ssp: u32,
+    sr: u16,
+    pc: u32,
+    prefetch: [u16; 2],
+    ram: Vec<(u32, u8)>,
+}
+
+impl ReferenceState {
+    fn registers(&self) -> RegisterState {
+        let sp = if self.sr & 0x2000 != 0 {
+            self.ssp
+        } else {
+            self.usp
+        };
+        RegisterState {
+            d: [
+                self.d0, self.d1, self.d2, self.d3, self.d4, self.d5, self.d6, self.d7,
+            ],
+            a: [
+                self.a0, self.a1, self.a2, self.a3, self.a4, self.a5, self.a6, sp,
+            ],
+            pc: self.pc.wrapping_sub(4) & 0x00ff_ffff,
+            sr: self.sr,
+            usp: self.usp,
+            ssp: self.ssp,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ReferenceCase {
+    name: String,
+    initial: ReferenceState,
+    #[serde(rename = "final")]
+    expected: ReferenceState,
+    transactions: Vec<serde_json::Value>,
+    length: u32,
+}
+
+fn adapt_moveq(case: ReferenceCase) -> Result<Fixture, String> {
+    let opcode = case.initial.prefetch[0];
+    if opcode & 0xf100 != 0x7000 {
+        return Err("not MOVEQ".into());
+    }
+    if case.initial.sr & 0x8000 != 0 {
+        return Err("trace mode outside initial qualification scope".into());
+    }
+    let initial = case.initial.registers();
+    let expected = case.expected.registers();
+    if initial.pc & 1 != 0 || expected.pc != (initial.pc + 2) & 0x00ff_ffff {
+        return Err("unsupported PC transition".into());
+    }
+    if case.length == 0 || case.transactions.is_empty() {
+        return Err("missing reference transaction evidence".into());
+    }
+    for (offset, byte) in opcode.to_be_bytes().into_iter().enumerate() {
+        let address = initial.pc + offset as u32;
+        if case
+            .initial
+            .ram
+            .iter()
+            .any(|&(addr, value)| addr == address && value != byte)
+        {
+            return Err("opcode conflicts with reference memory".into());
+        }
+    }
+    Ok(Fixture {
+        version: 2,
+        name: case.name,
+        opcode,
+        initial,
+        expected,
+        sr_mask: 0xffff,
+        initial_memory: case.initial.ram,
+        expected_memory: case.expected.ram,
+    })
+}
+
+#[test]
+fn reference_moveq_adapter_maps_prefetch_and_stack() {
+    let initial = serde_json::json!({
+        "d0":0,"d1":0,"d2":0,"d3":0,"d4":0,"d5":0,"d6":0,"d7":0,
+        "a0":0,"a1":0,"a2":0,"a3":0,"a4":0,"a5":0,"a6":0,
+        "usp":4096,"ssp":8192,"sr":9984,"pc":260,
+        "prefetch":[28714,20081],"ram":[[256,112],[257,42]]
+    });
+    let mut expected = initial.clone();
+    expected["pc"] = serde_json::json!(262);
+    expected["d0"] = serde_json::json!(42);
+    let case = serde_json::from_value(serde_json::json!({
+        "name":"synthetic reference MOVEQ",
+        "initial":initial,"final":expected,
+        "transactions":[["n",4]],"length":4
+    }))
+    .unwrap();
+    let fixture = adapt_moveq(case).unwrap();
+    assert_eq!(fixture.initial.pc, 256);
+    assert_eq!(fixture.expected.pc, 258);
+    assert_eq!(fixture.initial.a[7], 8192);
+    assert_eq!(fixture.opcode, 0x702a);
+}
