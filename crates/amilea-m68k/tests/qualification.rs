@@ -30,6 +30,8 @@ struct RegisterState {
     a: [u32; 8],
     pc: u32,
     sr: u16,
+    usp: u32,
+    ssp: u32,
 }
 
 impl RegisterState {
@@ -39,6 +41,16 @@ impl RegisterState {
             a: cpu.a,
             pc: cpu.pc,
             sr: cpu.sr & sr_mask,
+            usp: if cpu.sr & 0x2000 == 0 {
+                cpu.a[7]
+            } else {
+                cpu.usp
+            },
+            ssp: if cpu.sr & 0x2000 != 0 {
+                cpu.a[7]
+            } else {
+                cpu.ssp
+            },
         }
     }
 }
@@ -180,7 +192,7 @@ struct Fixture {
 
 fn run_fixture(json: &str) -> Result<(String, Outcome), String> {
     let fixture: Fixture = serde_json::from_str(json).map_err(|error| error.to_string())?;
-    if fixture.version != 1 {
+    if fixture.version != 2 {
         return Err(format!("unsupported fixture version {}", fixture.version));
     }
     if fixture.initial.pc > 0x00ff_fffe
@@ -193,11 +205,21 @@ fn run_fixture(json: &str) -> Result<(String, Outcome), String> {
     {
         return Err("fixture exceeds supported test memory or PC alignment".into());
     }
+    let active_sp = if fixture.initial.sr & 0x2000 != 0 {
+        fixture.initial.ssp
+    } else {
+        fixture.initial.usp
+    };
+    if fixture.initial.a[7] != active_sp {
+        return Err("initial A7 does not match active stack bank".into());
+    }
     let mut cpu = Cpu {
         d: fixture.initial.d,
         a: fixture.initial.a,
         pc: fixture.initial.pc,
         sr: fixture.initial.sr,
+        usp: fixture.initial.usp,
+        ssp: fixture.initial.ssp,
         ..Cpu::default()
     };
     let mut expected = fixture.expected;
@@ -214,11 +236,11 @@ fn run_fixture(json: &str) -> Result<(String, Outcome), String> {
 }
 
 const JSON_MOVEQ: &str = r#"{
-    "version": 1,
+    "version": 2,
     "name": "synthetic MOVEQ",
     "opcode": 28714,
-    "initial": {"d":[0,0,0,0,0,0,0,0],"a":[0,0,0,0,0,0,0,0],"pc":0,"sr":9984},
-    "expected": {"d":[42,0,0,0,0,0,0,0],"a":[0,0,0,0,0,0,0,0],"pc":2,"sr":9984},
+    "initial": {"d":[0,0,0,0,0,0,0,0],"a":[0,0,0,0,0,0,0,0],"pc":0,"sr":9984,"usp":0,"ssp":0},
+    "expected": {"d":[42,0,0,0,0,0,0,0],"a":[0,0,0,0,0,0,0,0],"pc":2,"sr":9984,"usp":0,"ssp":0},
     "sr_mask": 65535,
     "initial_memory": [],
     "expected_memory": []
@@ -233,7 +255,7 @@ fn json_fixture_executes_single_instruction() {
 
 #[test]
 fn json_fixture_rejects_unknown_version() {
-    let json = JSON_MOVEQ.replace("\"version\": 1", "\"version\": 2");
+    let json = JSON_MOVEQ.replace("\"version\": 2", "\"version\": 3");
     assert!(run_fixture(&json).is_err());
 }
 
@@ -260,4 +282,24 @@ fn json_fixture_executes_at_high_address() {
         .replace("\"pc\":0", "\"pc\":16777212")
         .replace("\"pc\":2", "\"pc\":16777214");
     assert_eq!(run_fixture(&json).unwrap().1, Outcome::Pass);
+}
+
+#[test]
+fn synthetic_move_to_usp_compares_inactive_stack_bank() {
+    let mut cpu = Cpu::default();
+    cpu.a[0] = 0x1234;
+    cpu.a[7] = 0x8000;
+    let mut expected = RegisterState::capture(&cpu, 0xffff);
+    expected.pc = 2;
+    expected.usp = 0x1234;
+    assert_eq!(compare(&mut cpu, 0x4e60, expected, 0xffff), Outcome::Pass);
+}
+
+#[test]
+fn active_stack_bank_is_captured_from_a7() {
+    let mut cpu = Cpu::default();
+    cpu.a[7] = 0x8000;
+    assert_eq!(RegisterState::capture(&cpu, 0xffff).ssp, 0x8000);
+    cpu.sr = 0;
+    assert_eq!(RegisterState::capture(&cpu, 0xffff).usp, 0x8000);
 }
