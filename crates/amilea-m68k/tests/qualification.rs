@@ -192,6 +192,10 @@ struct Fixture {
 
 fn run_fixture(json: &str) -> Result<(String, Outcome), String> {
     let fixture: Fixture = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    execute_fixture(fixture)
+}
+
+fn execute_fixture(fixture: Fixture) -> Result<(String, Outcome), String> {
     if fixture.version != 2 {
         return Err(format!("unsupported fixture version {}", fixture.version));
     }
@@ -422,4 +426,35 @@ fn reference_moveq_adapter_maps_prefetch_and_stack() {
     assert_eq!(fixture.expected.pc, 258);
     assert_eq!(fixture.initial.a[7], 8192);
     assert_eq!(fixture.opcode, 0x702a);
+}
+
+#[test]
+#[ignore = "requires decoded external SingleStepTests JSON"]
+fn external_moveq_qualification() {
+    let path = std::env::var("AMILEA_MOVEQ_FIXTURES").expect("set AMILEA_MOVEQ_FIXTURES");
+    let json = std::fs::read_to_string(&path).expect("read reference JSON");
+    let cases: Vec<ReferenceCase> = serde_json::from_str(&json).expect("parse reference JSON");
+    let total = cases.len();
+    let mut passed = 0;
+    let mut failed = 0;
+    let mut excluded = 0;
+    for case in cases {
+        let name = case.name.clone();
+        match adapt_moveq(case) {
+            Ok(fixture) => match execute_fixture(fixture) {
+                Ok((_, Outcome::Pass)) => passed += 1,
+                result => {
+                    failed += 1;
+                    eprintln!("FAIL {name}: {result:?}");
+                }
+            },
+            Err(reason) => {
+                excluded += 1;
+                eprintln!("EXCLUDED {name}: {reason}");
+            }
+        }
+    }
+    println!("total={total} passed={passed} failed={failed} excluded={excluded}");
+    assert!(passed > 0, "no reference cases passed");
+    assert_eq!(failed, 0, "reference mismatches or execution errors");
 }
