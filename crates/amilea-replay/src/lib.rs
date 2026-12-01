@@ -96,6 +96,7 @@ mod tests {
         let mut b = Amilea::new(MachineConfig {
             video: VideoStandard::Ntsc,
             chip_ram_bytes: 1024 * 1024,
+            ..MachineConfig::default()
         });
         replay.play(&mut a).unwrap();
         replay.play(&mut b).unwrap();
