@@ -174,16 +174,14 @@ pub fn decode_info(opcode: u16) -> DecodeInfo {
         0x7000..=0x7fff => (Move, "MOVEQ"),
         0xe000..=0xefff => (ShiftRotate, "SHIFT/ROTATE"),
         0x0800..=0x08ff => (Bit, "BIT-IMM"),
-        0x0108..=0x01ff if opcode & 0x0138 == 0x0108 => (Move, "MOVEP"),
-        0x0100..=0x01ff => (Bit, "BIT-REG"),
+        0x0000..=0x0fff if opcode & 0xf138 == 0x0108 => (Move, "MOVEP"),
+        0x0000..=0x0fff if opcode & 0xf100 == 0x0100 => (Bit, "BIT-REG"),
         0x8000..=0x8fff if is_sbcd(opcode) => (Bcd, "SBCD"),
         0xc000..=0xcfff if is_abcd(opcode) => (Bcd, "ABCD"),
         0x9000..=0x9fff if is_subx(opcode) => (Alu, "SUBX"),
         0xd000..=0xdfff if is_addx(opcode) => (Alu, "ADDX"),
         0xb000..=0xbfff if is_cmpm(opcode) => (Alu, "CMPM"),
-        0xc000..=0xcfff if matches!(opcode & 0xf1f8, 0xc140 | 0xc148 | 0xc188) => {
-            (Alu, "EXG")
-        }
+        0xc000..=0xcfff if matches!(opcode & 0xf1f8, 0xc140 | 0xc148 | 0xc188) => (Alu, "EXG"),
         0xc000..=0xcfff if is_mulu(opcode) || is_muls(opcode) => (MultiplyDivide, "MUL"),
         0x8000..=0x8fff if is_divu(opcode) || is_divs(opcode) => (MultiplyDivide, "DIV"),
         0x5000..=0x5fff => (Alu, "QUICK/COND"),
@@ -669,7 +667,7 @@ impl Cpu {
                 self.exec_bit_op(bus, operation, mode, reg, bit)
             }
             0x0108..=0x01ff if opcode & 0x0138 == 0x0108 => self.exec_movep(bus, opcode),
-            0x0100..=0x01ff if opcode & 0x0100 != 0 => {
+            0x0000..=0x0fff if opcode & 0xf100 == 0x0100 => {
                 let operation = ((opcode >> 6) & 3) as u8;
                 let bit_reg = ((opcode >> 9) & 7) as usize;
                 let mode = ((opcode >> 3) & 7) as u8;
@@ -1696,7 +1694,11 @@ impl Cpu {
                 self.write_mem(bus, size, self.a[reg], value)?;
             }
         } else {
-            let mut address = self.ea_address(bus, mode, reg)?;
+            let mut address = if mode == 3 {
+                self.a[reg]
+            } else {
+                self.ea_address(bus, mode, reg)?
+            };
             for bit in 0..16 {
                 if mask & (1 << bit) == 0 {
                     continue;
@@ -1795,6 +1797,15 @@ impl Cpu {
                 _ => unreachable!(),
             }
             return Ok(if operation == 0 { 6 } else { 8 });
+        }
+        if operation == 0 {
+            let value = self.read_ea(bus, Size::Byte, mode, reg)?;
+            if value & (1 << (bit & 7)) == 0 {
+                self.sr |= CCR_Z;
+            } else {
+                self.sr &= !CCR_Z;
+            }
+            return Ok(8);
         }
         let target = self.resolve_rmw(bus, Size::Byte, mode, reg)?;
         let value = self.read_rmw(bus, Size::Byte, target)?;
@@ -2616,7 +2627,7 @@ mod tests {
         cpu.a[1] = 0x5566_7788;
         cpu.a[7] = 0x0300;
         bus.write16(0x100, 0x48e7).unwrap();
-        bus.write16(0x102, 0x4080).unwrap();
+        bus.write16(0x102, 0x8040).unwrap();
         cpu.step(&mut bus).unwrap();
         assert_eq!(cpu.a[7], 0x02f8);
         assert_eq!(bus.read32(0x2f8).unwrap(), 0x1122_3344);
@@ -3231,7 +3242,7 @@ mod tests {
                 let (mode, reg) = ea_mode_reg(opcode);
                 assert_eq!(
                     decode_info(opcode).legality == Legality::Legal,
-                    legal_control(mode, reg)
+                    legal_control(mode, reg) || (base == 0x4840 && mode == 0)
                 );
             }
         }
@@ -3549,7 +3560,7 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0xd2fc).unwrap(); // ADDA.W #$ffff,A1
         bus.write16(0x102, 0xffff).unwrap();
-        bus.write16(0x104, 0x95fc).unwrap(); // SUBA.W #1,A2
+        bus.write16(0x104, 0x94fc).unwrap(); // SUBA.W #1,A2
         bus.write16(0x106, 1).unwrap();
         let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
@@ -3566,7 +3577,7 @@ mod tests {
     #[test]
     fn cmpa_sets_long_flags_and_does_not_modify_address_register() {
         let mut bus = boot_bus();
-        bus.write16(0x100, 0xb3fc).unwrap(); // CMPA.W #$ffff,A1
+        bus.write16(0x100, 0xb2fc).unwrap(); // CMPA.W #$ffff,A1
         bus.write16(0x102, 0xffff).unwrap();
         let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
@@ -4770,11 +4781,11 @@ mod tests {
         let signal = BusSignal::new(true);
         let mut program = vec![0u8; 32];
         // MOVE.B #$01,$00BFE201 ; DDRA bit 0 output
-        program[8..14].copy_from_slice(&[0x13, 0xfc, 0x00, 0x01, 0xbf, 0xe2]);
-        program[14..16].copy_from_slice(&[0x01, 0x00]);
+        program[8..14].copy_from_slice(&[0x13, 0xfc, 0x00, 0x01, 0x00, 0xbf]);
+        program[14..16].copy_from_slice(&[0xe2, 0x01]);
         // MOVE.B #$00,$00BFE001 ; OVL low
-        program[16..22].copy_from_slice(&[0x13, 0xfc, 0x00, 0x00, 0xbf, 0xe0]);
-        program[22..24].copy_from_slice(&[0x01, 0x00]);
+        program[16..22].copy_from_slice(&[0x13, 0xfc, 0x00, 0x00, 0x00, 0xbf]);
+        program[22..24].copy_from_slice(&[0xe0, 0x01]);
 
         let mut base = AddressSpace::new();
         base.map(0x000000, 0x080000, RamBus::new(0x080000)).unwrap();
