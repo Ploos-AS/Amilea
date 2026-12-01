@@ -99,6 +99,7 @@ fn legal_data_read(mode: u8, reg: usize) -> bool {
 fn legal_data_alterable(mode: u8, reg: usize) -> bool {
     mode != 1 && !(mode == 7 && reg >= 2)
 }
+#[cfg(test)]
 fn legal_memory_alterable(mode: u8, reg: usize) -> bool {
     matches!(mode, 2..=6) || (mode == 7 && reg <= 1)
 }
@@ -164,7 +165,7 @@ pub fn decode_info(opcode: u16) -> DecodeInfo {
         0x4840..=0x4847 => (Alu, "SWAP"),
         0x4880..=0x4887 => (Alu, "EXT.W"),
         0x48c0..=0x48c7 => (Alu, "EXT.L"),
-        0x4880..=0x48ff => (Move, "MOVEM-RM"),
+        0x4888..=0x48bf | 0x48c8..=0x48ff => (Move, "MOVEM-RM"),
         0x4c80..=0x4cff => (Move, "MOVEM-MR"),
         0x4e50..=0x4e57 => (Control, "LINK"),
         0x4e58..=0x4e5f => (Control, "UNLK"),
@@ -786,7 +787,7 @@ impl Cpu {
                     return Ok(4);
                 }
 
-                if matches!(opmode, 4 | 5 | 6) {
+                if matches!(opmode, 4..=6) {
                     let size = decode_size((opmode - 4) as u16).unwrap();
                     let src = self.d[dn] & size.mask();
                     let target = self.resolve_rmw(bus, size, mode, reg)?;
@@ -925,7 +926,7 @@ impl Cpu {
                 self.set_logic_flags(Size::Long, value);
                 Ok(4)
             }
-            0x4880..=0x48ff => self.exec_movem(bus, opcode, false),
+            0x4888..=0x48bf | 0x48c8..=0x48ff => self.exec_movem(bus, opcode, false),
             0x4c80..=0x4cff => self.exec_movem(bus, opcode, true),
             0x4e50..=0x4e57 => {
                 let reg = (opcode & 7) as usize;
@@ -1178,6 +1179,7 @@ impl Cpu {
         Ok(44)
     }
 
+    #[allow(clippy::too_many_arguments)] // Explicit 68000 access-fault frame inputs.
     fn enter_access_fault<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -1883,9 +1885,7 @@ impl Cpu {
             0x0140 => self.d.swap(rx, ry),
             0x0148 => self.a.swap(rx, ry),
             0x0188 => {
-                let tmp = self.d[rx];
-                self.d[rx] = self.a[ry];
-                self.a[ry] = tmp;
+                std::mem::swap(&mut self.d[rx], &mut self.a[ry]);
             }
             _ => return Err(CpuError::UnimplementedOpcode { opcode }),
         }
@@ -2298,15 +2298,6 @@ impl Cpu {
         let value = bus.read32(self.a[7])?;
         self.a[7] = self.a[7].wrapping_add(4) & 0x00ff_ffff;
         Ok(value)
-    }
-
-    fn branch_displacement<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<i32, CpuError> {
-        let short = opcode as u8 as i8;
-        if short == 0 {
-            Ok(self.fetch16(bus)? as i16 as i32)
-        } else {
-            Ok(short as i32)
-        }
     }
 
     fn set_nz32(&mut self, value: u32) {
@@ -3706,8 +3697,10 @@ mod tests {
 
     #[test]
     fn signed_conditions_use_n_xor_v() {
-        let mut cpu = Cpu::default();
-        cpu.sr = CCR_N | CCR_V;
+        let mut cpu = Cpu {
+            sr: CCR_N | CCR_V,
+            ..Cpu::default()
+        };
         assert!(cpu.condition_true(12)); // GE
         assert!(cpu.condition_true(14)); // GT when Z clear
         cpu.sr = CCR_N;
