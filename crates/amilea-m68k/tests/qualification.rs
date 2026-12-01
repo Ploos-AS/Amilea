@@ -1,7 +1,9 @@
 use amilea_bus::{Bus, RamBus};
 use amilea_m68k::{Cpu, CpuError};
+use serde::Deserialize;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RegisterState {
     d: [u32; 8],
     a: [u32; 8],
@@ -140,4 +142,85 @@ fn synthetic_memory_mismatch_reports_address_and_values() {
             actual: 0x34,
         }
     );
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fixture {
+    version: u32,
+    name: String,
+    opcode: u16,
+    initial: RegisterState,
+    expected: RegisterState,
+    sr_mask: u16,
+    initial_memory: Vec<(u32, u8)>,
+    expected_memory: Vec<(u32, u8)>,
+}
+
+fn run_fixture(json: &str) -> Result<(String, Outcome), String> {
+    let fixture: Fixture = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    if fixture.version != 1 {
+        return Err(format!("unsupported fixture version {}", fixture.version));
+    }
+    if fixture.initial.pc > 0xfffe
+        || fixture.initial.pc & 1 != 0
+        || fixture
+            .initial_memory
+            .iter()
+            .chain(&fixture.expected_memory)
+            .any(|&(address, _)| address > 0xffff)
+    {
+        return Err("fixture exceeds supported test memory or PC alignment".into());
+    }
+    let mut cpu = Cpu {
+        d: fixture.initial.d,
+        a: fixture.initial.a,
+        pc: fixture.initial.pc,
+        sr: fixture.initial.sr,
+        ..Cpu::default()
+    };
+    let mut expected = fixture.expected;
+    expected.sr &= fixture.sr_mask;
+    let outcome = compare_memory(
+        &mut cpu,
+        fixture.opcode,
+        expected,
+        fixture.sr_mask,
+        &fixture.initial_memory,
+        &fixture.expected_memory,
+    );
+    Ok((fixture.name, outcome))
+}
+
+const JSON_MOVEQ: &str = r#"{
+    "version": 1,
+    "name": "synthetic MOVEQ",
+    "opcode": 28714,
+    "initial": {"d":[0,0,0,0,0,0,0,0],"a":[0,0,0,0,0,0,0,0],"pc":0,"sr":9984},
+    "expected": {"d":[42,0,0,0,0,0,0,0],"a":[0,0,0,0,0,0,0,0],"pc":2,"sr":9984},
+    "sr_mask": 65535,
+    "initial_memory": [],
+    "expected_memory": []
+}"#;
+
+#[test]
+fn json_fixture_executes_single_instruction() {
+    let (name, outcome) = run_fixture(JSON_MOVEQ).unwrap();
+    assert_eq!(name, "synthetic MOVEQ");
+    assert_eq!(outcome, Outcome::Pass);
+}
+
+#[test]
+fn json_fixture_rejects_unknown_version() {
+    let json = JSON_MOVEQ.replace("\"version\": 1", "\"version\": 2");
+    assert!(run_fixture(&json).is_err());
+}
+
+#[test]
+fn json_fixture_rejects_invalid_memory_address() {
+    let json = JSON_MOVEQ.replace(
+        "\"initial_memory\": []",
+        "\"initial_memory\": [[65536, 0]]",
+    );
+    assert!(run_fixture(&json).is_err());
 }
