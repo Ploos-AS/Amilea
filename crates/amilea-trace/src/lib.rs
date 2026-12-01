@@ -1019,11 +1019,11 @@ mod tests {
     #[test]
     fn decodes_dmacon_set_clear_and_dma_bits() {
         let register = register_info(0x00df_f096).unwrap();
-        let decoded = decode_register_value(register, 0x8700);
+        let decoded = decode_register_value(register, 0x8380);
         assert_eq!(decoded.operation, Some(SetClearOperation::Set));
         assert_eq!(decoded.fields, vec!["DMAEN", "BPLEN", "COPEN"]);
 
-        let decoded = decode_register_value(register, 0x0200);
+        let decoded = decode_register_value(register, 0x0100);
         assert_eq!(decoded.operation, Some(SetClearOperation::Clear));
         assert_eq!(decoded.fields, vec!["BPLEN"]);
     }
