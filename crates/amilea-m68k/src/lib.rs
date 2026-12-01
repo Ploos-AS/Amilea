@@ -12,25 +12,75 @@ const CCR_V: u16 = 0x02;
 const CCR_C: u16 = 0x01;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Size { Byte, Word, Long }
+enum Size {
+    Byte,
+    Word,
+    Long,
+}
 
 #[derive(Debug, Clone, Copy)]
-enum RmwTarget { DataReg(usize), Memory(u32) }
+enum RmwTarget {
+    DataReg(usize),
+    Memory(u32),
+}
 
 impl Size {
-    fn mask(self) -> u32 { match self { Self::Byte => 0xff, Self::Word => 0xffff, Self::Long => u32::MAX } }
-    fn sign(self) -> u32 { match self { Self::Byte => 0x80, Self::Word => 0x8000, Self::Long => 0x8000_0000 } }
-    fn bytes(self, reg: usize) -> u32 { match self { Self::Byte if reg == 7 => 2, Self::Byte => 1, Self::Word => 2, Self::Long => 4 } }
+    fn mask(self) -> u32 {
+        match self {
+            Self::Byte => 0xff,
+            Self::Word => 0xffff,
+            Self::Long => u32::MAX,
+        }
+    }
+    fn sign(self) -> u32 {
+        match self {
+            Self::Byte => 0x80,
+            Self::Word => 0x8000,
+            Self::Long => 0x8000_0000,
+        }
+    }
+    fn bytes(self, reg: usize) -> u32 {
+        match self {
+            Self::Byte if reg == 7 => 2,
+            Self::Byte => 1,
+            Self::Word => 2,
+            Self::Long => 4,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InstructionClass { Alu, Bcd, Bit, Branch, Control, Move, MultiplyDivide, ShiftRotate, System, Unknown }
+pub enum InstructionClass {
+    Alu,
+    Bcd,
+    Bit,
+    Branch,
+    Control,
+    Move,
+    MultiplyDivide,
+    ShiftRotate,
+    System,
+    Unknown,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EaPolicy { None, DataRead, DataAlterable, MemoryAlterable, Control, FamilySpecific, Unknown }
+pub enum EaPolicy {
+    None,
+    DataRead,
+    DataAlterable,
+    MemoryAlterable,
+    Control,
+    FamilySpecific,
+    Unknown,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Legality { Legal, Illegal, FamilySpecific, Unknown }
+pub enum Legality {
+    Legal,
+    Illegal,
+    FamilySpecific,
+    Unknown,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DecodeInfo {
@@ -40,27 +90,60 @@ pub struct DecodeInfo {
     pub legality: Legality,
 }
 
-fn ea_mode_reg(opcode: u16) -> (u8, usize) { (((opcode >> 3) & 7) as u8, (opcode & 7) as usize) }
-fn legal_data_read(mode: u8, reg: usize) -> bool { mode != 1 && !(mode == 7 && reg > 4) }
-fn legal_data_alterable(mode: u8, reg: usize) -> bool { mode != 1 && !(mode == 7 && reg >= 2) }
-fn legal_memory_alterable(mode: u8, reg: usize) -> bool { matches!(mode, 2..=6) || (mode == 7 && reg <= 1) }
-fn legal_control(mode: u8, reg: usize) -> bool { matches!(mode, 2 | 5 | 6) || (mode == 7 && reg <= 3) }
-fn is_sbcd(opcode: u16) -> bool { opcode & 0xf1f0 == 0x8100 }
-fn is_abcd(opcode: u16) -> bool { opcode & 0xf1f0 == 0xc100 }
-fn is_subx(opcode: u16) -> bool { opcode & 0xf130 == 0x9100 }
-fn is_addx(opcode: u16) -> bool { opcode & 0xf130 == 0xd100 }
-fn is_cmpm(opcode: u16) -> bool { opcode & 0xf138 == 0xb108 }
-fn is_divu(opcode: u16) -> bool { opcode & 0xf1c0 == 0x80c0 }
-fn is_divs(opcode: u16) -> bool { opcode & 0xf1c0 == 0x81c0 }
-fn is_mulu(opcode: u16) -> bool { opcode & 0xf1c0 == 0xc0c0 }
-fn is_muls(opcode: u16) -> bool { opcode & 0xf1c0 == 0xc1c0 }
+fn ea_mode_reg(opcode: u16) -> (u8, usize) {
+    (((opcode >> 3) & 7) as u8, (opcode & 7) as usize)
+}
+fn legal_data_read(mode: u8, reg: usize) -> bool {
+    mode != 1 && !(mode == 7 && reg > 4)
+}
+fn legal_data_alterable(mode: u8, reg: usize) -> bool {
+    mode != 1 && !(mode == 7 && reg >= 2)
+}
+fn legal_memory_alterable(mode: u8, reg: usize) -> bool {
+    matches!(mode, 2..=6) || (mode == 7 && reg <= 1)
+}
+fn legal_control(mode: u8, reg: usize) -> bool {
+    matches!(mode, 2 | 5 | 6) || (mode == 7 && reg <= 3)
+}
+fn is_sbcd(opcode: u16) -> bool {
+    opcode & 0xf1f0 == 0x8100
+}
+fn is_abcd(opcode: u16) -> bool {
+    opcode & 0xf1f0 == 0xc100
+}
+fn is_subx(opcode: u16) -> bool {
+    opcode & 0xf130 == 0x9100
+}
+fn is_addx(opcode: u16) -> bool {
+    opcode & 0xf130 == 0xd100
+}
+fn is_cmpm(opcode: u16) -> bool {
+    opcode & 0xf138 == 0xb108
+}
+fn is_divu(opcode: u16) -> bool {
+    opcode & 0xf1c0 == 0x80c0
+}
+fn is_divs(opcode: u16) -> bool {
+    opcode & 0xf1c0 == 0x81c0
+}
+fn is_mulu(opcode: u16) -> bool {
+    opcode & 0xf1c0 == 0xc0c0
+}
+fn is_muls(opcode: u16) -> bool {
+    opcode & 0xf1c0 == 0xc1c0
+}
 
 pub fn decode_info(opcode: u16) -> DecodeInfo {
     use InstructionClass::*;
     let (class, mnemonic) = match opcode {
-        0x4e70 => (System, "RESET"), 0x4e71 => (System, "NOP"), 0x4e72 => (System, "STOP"),
-        0x4e73 => (System, "RTE"), 0x4e75 => (Control, "RTS"), 0x4e76 => (System, "TRAPV"),
-        0x4e77 => (Control, "RTR"), 0x4e40..=0x4e4f => (System, "TRAP"),
+        0x4e70 => (System, "RESET"),
+        0x4e71 => (System, "NOP"),
+        0x4e72 => (System, "STOP"),
+        0x4e73 => (System, "RTE"),
+        0x4e75 => (Control, "RTS"),
+        0x4e76 => (System, "TRAPV"),
+        0x4e77 => (Control, "RTR"),
+        0x4e40..=0x4e4f => (System, "TRAP"),
         0x4afc => (System, "ILLEGAL"),
         0x4e60..=0x4e67 => (System, "MOVE-An-USP"),
         0x4e68..=0x4e6f => (System, "MOVE-USP-An"),
@@ -106,59 +189,148 @@ pub fn decode_info(opcode: u16) -> DecodeInfo {
         _ => (Unknown, "UNKNOWN"),
     };
     let (ea_policy, legality) = match mnemonic {
-        "RESET" | "NOP" | "STOP" | "RTE" | "RTS" | "TRAPV" | "RTR" | "TRAP" | "ILLEGAL" |
-        "MOVE-An-USP" | "MOVE-USP-An" | "Bcc/BSR/BRA" | "MOVEQ" =>
-            (EaPolicy::None, Legality::Legal),
-        "MOVEP" | "EXG" | "ABCD" | "SBCD" | "ADDX" | "SUBX" | "CMPM" => (EaPolicy::FamilySpecific, Legality::Legal),
+        "RESET" | "NOP" | "STOP" | "RTE" | "RTS" | "TRAPV" | "RTR" | "TRAP" | "ILLEGAL"
+        | "MOVE-An-USP" | "MOVE-USP-An" | "Bcc/BSR/BRA" | "MOVEQ" => {
+            (EaPolicy::None, Legality::Legal)
+        }
+        "MOVEP" | "EXG" | "ABCD" | "SBCD" | "ADDX" | "SUBX" | "CMPM" => {
+            (EaPolicy::FamilySpecific, Legality::Legal)
+        }
         "PEA" | "JSR" | "JMP" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::Control, if legal_control(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::Control,
+                if legal_control(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "NEGX" | "CLR" | "NEG" | "NOT" | "NBCD" | "TAS" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::DataAlterable, if legal_data_alterable(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::DataAlterable,
+                if legal_data_alterable(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "TST" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::DataRead, if legal_data_read(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::DataRead,
+                if legal_data_read(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "LEA" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::Control, if legal_control(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::Control,
+                if legal_control(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "MOVEM-RM" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::FamilySpecific, if legal_movem_to_memory(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::FamilySpecific,
+                if legal_movem_to_memory(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "MOVEM-MR" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::FamilySpecific, if legal_movem_from_memory(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::FamilySpecific,
+                if legal_movem_from_memory(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
-        "SWAP" | "EXT.W" | "EXT.L" | "LINK" | "UNLK" =>
-            (EaPolicy::None, Legality::Legal),
+        "SWAP" | "EXT.W" | "EXT.L" | "LINK" | "UNLK" => (EaPolicy::None, Legality::Legal),
         "MOVE-SR-EA" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::DataAlterable, if legal_data_alterable(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::DataAlterable,
+                if legal_data_alterable(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "MOVE-EA-CCR" | "MOVE-EA-SR" | "CHK" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::DataRead, if legal_data_read(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::DataRead,
+                if legal_data_read(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "MUL" | "DIV" => {
             let (mode, reg) = ea_mode_reg(opcode);
-            (EaPolicy::DataRead, if legal_data_read(mode, reg) { Legality::Legal } else { Legality::Illegal })
+            (
+                EaPolicy::DataRead,
+                if legal_data_read(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "BIT-IMM" | "BIT-REG" => {
             let operation = ((opcode >> 6) & 3) as u8;
             let (mode, reg) = ea_mode_reg(opcode);
-            let legal = if mode == 0 { true } else if operation == 0 { legal_data_read(mode, reg) } else { legal_data_alterable(mode, reg) };
-            (if operation == 0 { EaPolicy::DataRead } else { EaPolicy::DataAlterable }, if legal { Legality::Legal } else { Legality::Illegal })
+            let legal = if mode == 0 {
+                true
+            } else if operation == 0 {
+                legal_data_read(mode, reg)
+            } else {
+                legal_data_alterable(mode, reg)
+            };
+            (
+                if operation == 0 {
+                    EaPolicy::DataRead
+                } else {
+                    EaPolicy::DataAlterable
+                },
+                if legal {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                },
+            )
         }
         "ABCD" | "SBCD" | "ADDX" | "SUBX" | "CMPM" => (EaPolicy::FamilySpecific, Legality::Legal),
-        "SHIFT/ROTATE" | "QUICK/COND" | "MOVE" | "ALU" => (EaPolicy::FamilySpecific, Legality::FamilySpecific),
+        "SHIFT/ROTATE" | "QUICK/COND" | "MOVE" | "ALU" => {
+            (EaPolicy::FamilySpecific, Legality::FamilySpecific)
+        }
         _ => (EaPolicy::Unknown, Legality::Unknown),
     };
-    DecodeInfo { class, mnemonic, ea_policy, legality }
+    DecodeInfo {
+        class,
+        mnemonic,
+        ea_policy,
+        legality,
+    }
 }
 fn legal_movem_to_memory(mode: u8, reg: usize) -> bool {
     matches!(mode, 2 | 4 | 5 | 6) || (mode == 7 && reg <= 1)
@@ -167,14 +339,34 @@ fn legal_movem_from_memory(mode: u8, reg: usize) -> bool {
     matches!(mode, 2 | 3 | 5 | 6) || (mode == 7 && reg <= 3)
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CpuEvent {
-    Instruction { pc: u32, opcode: u16 },
-    MemoryRead { address: u32, size: u8, value: u32 },
-    MemoryWrite { address: u32, size: u8, value: u32 },
-    Exception { vector: u8, pc: u32 },
-    AccessFault { vector: u8, pc: u32, opcode: u16, address: u32, read: bool, instruction_access: bool },
+    Instruction {
+        pc: u32,
+        opcode: u16,
+    },
+    MemoryRead {
+        address: u32,
+        size: u8,
+        value: u32,
+    },
+    MemoryWrite {
+        address: u32,
+        size: u8,
+        value: u32,
+    },
+    Exception {
+        vector: u8,
+        pc: u32,
+    },
+    AccessFault {
+        vector: u8,
+        pc: u32,
+        opcode: u16,
+        address: u32,
+        read: bool,
+        instruction_access: bool,
+    },
 }
 
 pub trait CpuObserver {
@@ -183,15 +375,25 @@ pub trait CpuObserver {
 
 impl CpuEvent {
     pub const fn memory_read(address: u32, size: u8, value: u32) -> Self {
-        Self::MemoryRead { address: address & 0x00ff_ffff, size, value }
+        Self::MemoryRead {
+            address: address & 0x00ff_ffff,
+            size,
+            value,
+        }
     }
     pub const fn memory_write(address: u32, size: u8, value: u32) -> Self {
-        Self::MemoryWrite { address: address & 0x00ff_ffff, size, value }
+        Self::MemoryWrite {
+            address: address & 0x00ff_ffff,
+            size,
+            value,
+        }
     }
 }
 
 impl<F: FnMut(CpuEvent)> CpuObserver for F {
-    fn observe(&mut self, event: CpuEvent) { self(event); }
+    fn observe(&mut self, event: CpuEvent) {
+        self(event);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,7 +423,15 @@ pub enum CpuError {
 
 impl Default for Cpu {
     fn default() -> Self {
-        Self { d: [0; 8], a: [0; 8], pc: 0, sr: 0x2700, stopped: false, usp: 0, ssp: 0 }
+        Self {
+            d: [0; 8],
+            a: [0; 8],
+            pc: 0,
+            sr: 0x2700,
+            stopped: false,
+            usp: 0,
+            ssp: 0,
+        }
     }
 }
 
@@ -238,14 +448,18 @@ impl Cpu {
         Ok(())
     }
 
-    pub fn interrupt_mask(&self)->u8 { ((self.sr >> 8) & 7) as u8 }
+    pub fn interrupt_mask(&self) -> u8 {
+        ((self.sr >> 8) & 7) as u8
+    }
 
-    pub fn accept_interrupt<B: Bus>(&mut self,bus:&mut B,level:u8)->Result<bool,CpuError> {
-        if level==0 || level>7 || level<=self.interrupt_mask() { return Ok(false); }
-        let saved_pc=self.pc;
-        self.stopped=false;
-        self.enter_exception(bus,24+level,saved_pc)?;
-        self.sr=(self.sr & !0x0700) | (u16::from(level)<<8);
+    pub fn accept_interrupt<B: Bus>(&mut self, bus: &mut B, level: u8) -> Result<bool, CpuError> {
+        if level == 0 || level > 7 || level <= self.interrupt_mask() {
+            return Ok(false);
+        }
+        let saved_pc = self.pc;
+        self.stopped = false;
+        self.enter_exception(bus, 24 + level, saved_pc)?;
+        self.sr = (self.sr & !0x0700) | (u16::from(level) << 8);
         Ok(true)
     }
 
@@ -253,7 +467,11 @@ impl Cpu {
         self.step_observed(bus, &mut |_| {})
     }
 
-    pub fn step_observed<B: Bus, O: CpuObserver>(&mut self, bus: &mut B, observer: &mut O) -> Result<u32, CpuError> {
+    pub fn step_observed<B: Bus, O: CpuObserver>(
+        &mut self,
+        bus: &mut B,
+        observer: &mut O,
+    ) -> Result<u32, CpuError> {
         let instruction_pc = self.pc;
         let opcode = match bus.read16(self.pc) {
             Ok(opcode) => {
@@ -265,14 +483,27 @@ impl Cpu {
                     BusError::AddressError { address } => (3, address),
                     BusError::Unmapped { address } => (2, address),
                 };
-                observer.observe(CpuEvent::AccessFault { vector, pc: instruction_pc, opcode: 0, address, read: true, instruction_access: true });
-                observer.observe(CpuEvent::Exception { vector, pc: instruction_pc });
+                observer.observe(CpuEvent::AccessFault {
+                    vector,
+                    pc: instruction_pc,
+                    opcode: 0,
+                    address,
+                    read: true,
+                    instruction_access: true,
+                });
+                observer.observe(CpuEvent::Exception {
+                    vector,
+                    pc: instruction_pc,
+                });
                 self.enter_access_fault(bus, vector, instruction_pc, 0, address, true, true)?;
                 return Ok(50);
             }
         };
 
-        observer.observe(CpuEvent::Instruction { pc: instruction_pc, opcode });
+        observer.observe(CpuEvent::Instruction {
+            pc: instruction_pc,
+            opcode,
+        });
 
         let result = match opcode {
             0x003c | 0x023c | 0x0a3c => {
@@ -289,7 +520,10 @@ impl Cpu {
             }
             0x007c | 0x027c | 0x0a7c => {
                 if !self.supervisor() {
-                    observer.observe(CpuEvent::Exception { vector: 8, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 8,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 8, instruction_pc)?;
                     return Ok(34);
                 }
@@ -310,27 +544,36 @@ impl Cpu {
             0x40c0..=0x40ff => {
                 let mode = ((opcode >> 3) & 7) as u8;
                 let reg = (opcode & 7) as usize;
-                if !legal_data_alterable(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+                if !legal_data_alterable(mode, reg) {
+                    return Err(CpuError::IllegalOpcode { opcode });
+                }
                 self.write_ea(bus, Size::Word, mode, reg, self.sr as u32)?;
                 Ok(6)
             }
             0x44c0..=0x44ff => {
                 let mode = ((opcode >> 3) & 7) as u8;
                 let reg = (opcode & 7) as usize;
-                if !legal_data_read(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+                if !legal_data_read(mode, reg) {
+                    return Err(CpuError::IllegalOpcode { opcode });
+                }
                 let value = self.read_ea(bus, Size::Word, mode, reg)? as u16;
                 self.sr = (self.sr & !0x001f) | (value & 0x001f);
                 Ok(12)
             }
             0x46c0..=0x46ff => {
                 if !self.supervisor() {
-                    observer.observe(CpuEvent::Exception { vector: 8, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 8,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 8, instruction_pc)?;
                     return Ok(34);
                 }
                 let mode = ((opcode >> 3) & 7) as u8;
                 let reg = (opcode & 7) as usize;
-                if !legal_data_read(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+                if !legal_data_read(mode, reg) {
+                    return Err(CpuError::IllegalOpcode { opcode });
+                }
                 let value = self.read_ea(bus, Size::Word, mode, reg)? as u16;
                 self.set_sr(value);
                 Ok(12)
@@ -343,15 +586,25 @@ impl Cpu {
                 let x = if self.sr & CCR_X != 0 { 1i16 } else { 0 };
                 let low_borrow = 0i16 - (value & 0x0f) as i16 - x < 0;
                 let mut adjusted = -(value as i16) - x;
-                if low_borrow { adjusted -= 0x06; }
+                if low_borrow {
+                    adjusted -= 0x06;
+                }
                 let borrow = adjusted < 0;
-                if borrow { adjusted -= 0x60; }
+                if borrow {
+                    adjusted -= 0x60;
+                }
                 let result = adjusted as u8;
                 let old_z = self.sr & CCR_Z != 0;
                 self.sr &= !(CCR_X | CCR_N | CCR_Z | CCR_V | CCR_C);
-                if result & 0x80 != 0 { self.sr |= CCR_N; }
-                if result == 0 && old_z { self.sr |= CCR_Z; }
-                if borrow { self.sr |= CCR_X | CCR_C; }
+                if result & 0x80 != 0 {
+                    self.sr |= CCR_N;
+                }
+                if result == 0 && old_z {
+                    self.sr |= CCR_Z;
+                }
+                if borrow {
+                    self.sr |= CCR_X | CCR_C;
+                }
                 self.write_rmw(bus, Size::Byte, target, result as u32)?;
                 Ok(6)
             }
@@ -364,7 +617,10 @@ impl Cpu {
             }
             0x4e70 => {
                 if !self.supervisor() {
-                    observer.observe(CpuEvent::Exception { vector: 8, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 8,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 8, instruction_pc)?;
                     return Ok(34);
                 }
@@ -372,7 +628,10 @@ impl Cpu {
             }
             0x4e76 => {
                 if self.sr & CCR_V != 0 {
-                    observer.observe(CpuEvent::Exception { vector: 7, pc: self.pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 7,
+                        pc: self.pc,
+                    });
                     self.enter_exception(bus, 7, self.pc)?;
                     Ok(34)
                 } else {
@@ -389,7 +648,10 @@ impl Cpu {
                 let bound = self.read_ea(bus, Size::Word, mode, reg)? as u16 as i16 as i32;
                 let value = self.d[dn] as u16 as i16 as i32;
                 if value < 0 || value > bound {
-                    observer.observe(CpuEvent::Exception { vector: 6, pc: self.pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 6,
+                        pc: self.pc,
+                    });
                     self.enter_exception(bus, 6, self.pc)?;
                     Ok(40)
                 } else {
@@ -415,7 +677,10 @@ impl Cpu {
                 let family = opcode & 0x0f00;
                 let size_bits = (opcode >> 6) & 3;
                 if size_bits == 3 {
-                    observer.observe(CpuEvent::Exception { vector: 4, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 4,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 4, instruction_pc)?;
                     return Ok(34);
                 }
@@ -430,18 +695,33 @@ impl Cpu {
                 let target = self.resolve_rmw(bus, size, mode, reg)?;
                 let dst = self.read_rmw(bus, size, target)?;
                 let result = match family {
-                    0x0000 => { let r = dst | immediate; self.set_logic_flags(size, r); r }
-                    0x0200 => { let r = dst & immediate; self.set_logic_flags(size, r); r }
+                    0x0000 => {
+                        let r = dst | immediate;
+                        self.set_logic_flags(size, r);
+                        r
+                    }
+                    0x0200 => {
+                        let r = dst & immediate;
+                        self.set_logic_flags(size, r);
+                        r
+                    }
                     0x0400 => self.alu_sub(size, dst, immediate, true),
                     0x0600 => self.alu_add(size, dst, immediate),
-                    0x0a00 => { let r = dst ^ immediate; self.set_logic_flags(size, r); r }
+                    0x0a00 => {
+                        let r = dst ^ immediate;
+                        self.set_logic_flags(size, r);
+                        r
+                    }
                     0x0c00 => {
                         self.alu_sub(size, dst, immediate, false);
                         return Ok(4);
                     }
                     _ => {
-                        observer.observe(CpuEvent::Exception { vector: 4, pc: instruction_pc });
-                    self.enter_exception(bus, 4, instruction_pc)?;
+                        observer.observe(CpuEvent::Exception {
+                            vector: 4,
+                            pc: instruction_pc,
+                        });
+                        self.enter_exception(bus, 4, instruction_pc)?;
                         return Ok(34);
                     }
                 };
@@ -471,10 +751,18 @@ impl Cpu {
             0x9000..=0x9fff if is_subx(opcode) => self.exec_addx_subx(bus, opcode, false),
             0xd000..=0xdfff if is_addx(opcode) => self.exec_addx_subx(bus, opcode, true),
             0xb000..=0xbfff if is_cmpm(opcode) => self.exec_cmpm(bus, opcode),
-            0xc140..=0xc1ff if matches!(opcode & 0x01f8, 0x0140 | 0x0148 | 0x0188) => self.exec_exg(opcode),
-            0x8000..=0x8fff if is_divu(opcode) || is_divs(opcode) => self.exec_div(bus, opcode, instruction_pc),
+            0xc140..=0xc1ff if matches!(opcode & 0x01f8, 0x0140 | 0x0148 | 0x0188) => {
+                self.exec_exg(opcode)
+            }
+            0x8000..=0x8fff if is_divu(opcode) || is_divs(opcode) => {
+                self.exec_div(bus, opcode, instruction_pc)
+            }
             0xc000..=0xcfff if is_mulu(opcode) || is_muls(opcode) => self.exec_mul(bus, opcode),
-            0x8000..=0x8fff | 0x9000..=0x9fff | 0xb000..=0xbfff | 0xc000..=0xcfff | 0xd000..=0xdfff => {
+            0x8000..=0x8fff
+            | 0x9000..=0x9fff
+            | 0xb000..=0xbfff
+            | 0xc000..=0xcfff
+            | 0xd000..=0xdfff => {
                 let top = opcode >> 12;
                 let opmode = ((opcode >> 6) & 7) as u8;
                 let dn = ((opcode >> 9) & 7) as usize;
@@ -484,7 +772,11 @@ impl Cpu {
                 if matches!(top, 0x9 | 0xb | 0xd) && matches!(opmode, 3 | 7) {
                     let size = if opmode == 3 { Size::Word } else { Size::Long };
                     let raw = self.read_ea(bus, size, mode, reg)?;
-                    let src = if size == Size::Word { raw as u16 as i16 as i32 as u32 } else { raw };
+                    let src = if size == Size::Word {
+                        raw as u16 as i16 as i32 as u32
+                    } else {
+                        raw
+                    };
                     if top == 0xb {
                         self.alu_sub(Size::Long, self.a[dn], src, false);
                     } else if top == 0x9 {
@@ -501,10 +793,22 @@ impl Cpu {
                     let target = self.resolve_rmw(bus, size, mode, reg)?;
                     let dst = self.read_rmw(bus, size, target)?;
                     let result = match top {
-                        0x8 => { let r = dst | src; self.set_logic_flags(size, r); r }
+                        0x8 => {
+                            let r = dst | src;
+                            self.set_logic_flags(size, r);
+                            r
+                        }
                         0x9 => self.alu_sub(size, dst, src, true),
-                        0xb => { let r = dst ^ src; self.set_logic_flags(size, r); r }
-                        0xc => { let r = dst & src; self.set_logic_flags(size, r); r }
+                        0xb => {
+                            let r = dst ^ src;
+                            self.set_logic_flags(size, r);
+                            r
+                        }
+                        0xc => {
+                            let r = dst & src;
+                            self.set_logic_flags(size, r);
+                            r
+                        }
                         0xd => self.alu_add(size, dst, src),
                         _ => unreachable!(),
                     };
@@ -512,7 +816,10 @@ impl Cpu {
                     return Ok(4);
                 }
                 if opmode > 2 {
-                    observer.observe(CpuEvent::Exception { vector: 4, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 4,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 4, instruction_pc)?;
                     return Ok(34);
                 }
@@ -520,10 +827,18 @@ impl Cpu {
                 let src = self.read_ea(bus, size, mode, reg)?;
                 let dst = self.d[dn] & size.mask();
                 let result = match top {
-                    0x8 => { let r = dst | src; self.set_logic_flags(size, r); r }
+                    0x8 => {
+                        let r = dst | src;
+                        self.set_logic_flags(size, r);
+                        r
+                    }
                     0x9 => self.alu_sub(size, dst, src, true),
                     0xb => self.alu_sub(size, dst, src, false),
-                    0xc => { let r = dst & src; self.set_logic_flags(size, r); r }
+                    0xc => {
+                        let r = dst & src;
+                        self.set_logic_flags(size, r);
+                        r
+                    }
                     0xd => self.alu_add(size, dst, src),
                     _ => unreachable!(),
                 };
@@ -541,15 +856,23 @@ impl Cpu {
                 Ok(4)
             }
             0x1000..=0x3fff => {
-                let size = match opcode >> 12 { 1 => Size::Byte, 2 => Size::Long, 3 => Size::Word, _ => unreachable!() };
+                let size = match opcode >> 12 {
+                    1 => Size::Byte,
+                    2 => Size::Long,
+                    3 => Size::Word,
+                    _ => unreachable!(),
+                };
                 let src_mode = ((opcode >> 3) & 7) as u8;
                 let src_reg = (opcode & 7) as usize;
                 let dst_mode = ((opcode >> 6) & 7) as u8;
                 let dst_reg = ((opcode >> 9) & 7) as usize;
                 if dst_mode == 1 {
                     if size == Size::Byte {
-                        observer.observe(CpuEvent::Exception { vector: 4, pc: instruction_pc });
-                    self.enter_exception(bus, 4, instruction_pc)?;
+                        observer.observe(CpuEvent::Exception {
+                            vector: 4,
+                            pc: instruction_pc,
+                        });
+                        self.enter_exception(bus, 4, instruction_pc)?;
                         return Ok(34);
                     }
                     let value = self.read_ea(bus, size, src_mode, src_reg)?;
@@ -561,7 +884,10 @@ impl Cpu {
                     return Ok(4);
                 }
                 if size == Size::Byte && src_mode == 1 {
-                    observer.observe(CpuEvent::Exception { vector: 4, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 4,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 4, instruction_pc)?;
                     return Ok(34);
                 }
@@ -579,7 +905,9 @@ impl Cpu {
             0x4848..=0x487f => {
                 let mode = ((opcode >> 3) & 7) as u8;
                 let reg = (opcode & 7) as usize;
-                if !legal_control(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+                if !legal_control(mode, reg) {
+                    return Err(CpuError::IllegalOpcode { opcode });
+                }
                 let address = self.ea_address(bus, mode, reg)?;
                 self.push32(bus, address)?;
                 Ok(12)
@@ -618,7 +946,9 @@ impl Cpu {
             0x4e80..=0x4ebf => {
                 let mode = ((opcode >> 3) & 7) as u8;
                 let reg = (opcode & 7) as usize;
-                if !legal_control(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+                if !legal_control(mode, reg) {
+                    return Err(CpuError::IllegalOpcode { opcode });
+                }
                 let target = self.ea_address(bus, mode, reg)?;
                 let return_pc = self.pc;
                 self.push32(bus, return_pc)?;
@@ -628,15 +958,23 @@ impl Cpu {
             0x4ec0..=0x4eff => {
                 let mode = ((opcode >> 3) & 7) as u8;
                 let reg = (opcode & 7) as usize;
-                if !legal_control(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+                if !legal_control(mode, reg) {
+                    return Err(CpuError::IllegalOpcode { opcode });
+                }
                 self.pc = self.ea_address(bus, mode, reg)?;
                 Ok(8)
             }
             0x4e71 => Ok(4),
-            0x4e75 => { self.pc = self.pop32(bus)?; Ok(16) }
+            0x4e75 => {
+                self.pc = self.pop32(bus)?;
+                Ok(16)
+            }
             0x4e60..=0x4e67 => {
                 if !self.supervisor() {
-                    observer.observe(CpuEvent::Exception { vector: 8, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 8,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 8, instruction_pc)?;
                     return Ok(34);
                 }
@@ -646,7 +984,10 @@ impl Cpu {
             }
             0x4e68..=0x4e6f => {
                 if !self.supervisor() {
-                    observer.observe(CpuEvent::Exception { vector: 8, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 8,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 8, instruction_pc)?;
                     return Ok(34);
                 }
@@ -656,7 +997,10 @@ impl Cpu {
             }
             0x4e73 => {
                 if !self.supervisor() {
-                    observer.observe(CpuEvent::Exception { vector: 8, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 8,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 8, instruction_pc)?;
                     return Ok(34);
                 }
@@ -668,7 +1012,10 @@ impl Cpu {
             }
             0x4e72 => {
                 if !self.supervisor() {
-                    observer.observe(CpuEvent::Exception { vector: 8, pc: instruction_pc });
+                    observer.observe(CpuEvent::Exception {
+                        vector: 8,
+                        pc: instruction_pc,
+                    });
                     self.enter_exception(bus, 8, instruction_pc)?;
                     return Ok(34);
                 }
@@ -679,7 +1026,10 @@ impl Cpu {
             }
             0x4e40..=0x4e4f => {
                 let vector = 32 + (opcode & 0x000f) as u8;
-                observer.observe(CpuEvent::Exception { vector, pc: self.pc });
+                observer.observe(CpuEvent::Exception {
+                    vector,
+                    pc: self.pc,
+                });
                 self.enter_exception(bus, vector, self.pc)?;
                 Ok(34)
             }
@@ -729,7 +1079,11 @@ impl Cpu {
                 let condition = ((opcode >> 8) & 0x0f) as u8;
                 let mode = ((opcode >> 3) & 7) as u8;
                 let reg = (opcode & 7) as usize;
-                let value = if self.condition_true(condition) { 0xff } else { 0x00 };
+                let value = if self.condition_true(condition) {
+                    0xff
+                } else {
+                    0x00
+                };
                 self.write_ea(bus, Size::Byte, mode, reg, value)?;
                 Ok(4)
             }
@@ -743,22 +1097,30 @@ impl Cpu {
                 Ok(4)
             }
             0x4afc => {
-                observer.observe(CpuEvent::Exception { vector: 4, pc: instruction_pc });
-                    self.enter_exception(bus, 4, instruction_pc)?;
+                observer.observe(CpuEvent::Exception {
+                    vector: 4,
+                    pc: instruction_pc,
+                });
+                self.enter_exception(bus, 4, instruction_pc)?;
                 Ok(34)
             }
             0xa000..=0xafff => {
-                observer.observe(CpuEvent::Exception { vector: 10, pc: instruction_pc });
+                observer.observe(CpuEvent::Exception {
+                    vector: 10,
+                    pc: instruction_pc,
+                });
                 self.enter_exception(bus, 10, instruction_pc)?;
                 Ok(34)
             }
             0xf000..=0xffff => {
-                observer.observe(CpuEvent::Exception { vector: 11, pc: instruction_pc });
+                observer.observe(CpuEvent::Exception {
+                    vector: 11,
+                    pc: instruction_pc,
+                });
                 self.enter_exception(bus, 11, instruction_pc)?;
                 Ok(34)
             }
             _ => Err(CpuError::UnimplementedOpcode { opcode }),
-
         };
         match result {
             Err(CpuError::DataAccess { fault, read }) => {
@@ -766,8 +1128,18 @@ impl Cpu {
                     BusError::AddressError { address } => (3, address),
                     BusError::Unmapped { address } => (2, address),
                 };
-                observer.observe(CpuEvent::AccessFault { vector, pc: instruction_pc, opcode, address, read, instruction_access: false });
-                observer.observe(CpuEvent::Exception { vector, pc: instruction_pc });
+                observer.observe(CpuEvent::AccessFault {
+                    vector,
+                    pc: instruction_pc,
+                    opcode,
+                    address,
+                    read,
+                    instruction_access: false,
+                });
+                observer.observe(CpuEvent::Exception {
+                    vector,
+                    pc: instruction_pc,
+                });
                 self.enter_access_fault(bus, vector, instruction_pc, opcode, address, read, false)?;
                 Ok(50)
             }
@@ -777,15 +1149,23 @@ impl Cpu {
                 Ok(cycles)
             }
             Err(CpuError::IllegalOpcode { .. }) => {
-                observer.observe(CpuEvent::Exception { vector: 4, pc: instruction_pc });
-                    self.enter_exception(bus, 4, instruction_pc)?;
+                observer.observe(CpuEvent::Exception {
+                    vector: 4,
+                    pc: instruction_pc,
+                });
+                self.enter_exception(bus, 4, instruction_pc)?;
                 Ok(34)
             }
             other => other,
         }
     }
 
-    pub fn interrupt<B: Bus>(&mut self, bus: &mut B, level: u8, vector: u8) -> Result<u32, CpuError> {
+    pub fn interrupt<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        level: u8,
+        vector: u8,
+    ) -> Result<u32, CpuError> {
         let level = level.min(7);
         let mask = ((self.sr >> 8) & 7) as u8;
         if level <= mask && level != 7 {
@@ -812,11 +1192,23 @@ impl Cpu {
         let saved_sr = self.sr;
         self.enter_supervisor();
         let function_code = if saved_sr & SR_SUPERVISOR != 0 {
-            if instruction_access { 6 } else { 5 }
-        } else if instruction_access { 2 } else { 1 };
+            if instruction_access {
+                6
+            } else {
+                5
+            }
+        } else if instruction_access {
+            2
+        } else {
+            1
+        };
         let mut ssw = function_code;
-        if read { ssw |= 1 << 4; }
-        if !instruction_access { ssw |= 1 << 3; }
+        if read {
+            ssw |= 1 << 4;
+        }
+        if !instruction_access {
+            ssw |= 1 << 3;
+        }
 
         self.push32(bus, saved_pc)?;
         self.push16(bus, saved_sr)?;
@@ -828,12 +1220,23 @@ impl Cpu {
         Ok(())
     }
 
-    fn enter_exception<B: Bus>(&mut self, bus: &mut B, vector: u8, saved_pc: u32) -> Result<(), CpuError> {
+    fn enter_exception<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        vector: u8,
+        saved_pc: u32,
+    ) -> Result<(), CpuError> {
         let saved_sr = self.sr;
         self.enter_exception_with_sr(bus, vector, saved_pc, saved_sr)
     }
 
-    fn enter_exception_with_sr<B: Bus>(&mut self, bus: &mut B, vector: u8, saved_pc: u32, saved_sr: u16) -> Result<(), CpuError> {
+    fn enter_exception_with_sr<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        vector: u8,
+        saved_pc: u32,
+        saved_sr: u16,
+    ) -> Result<(), CpuError> {
         self.enter_supervisor();
         self.push32(bus, saved_pc)?;
         self.push16(bus, saved_sr)?;
@@ -842,7 +1245,9 @@ impl Cpu {
         Ok(())
     }
 
-    fn supervisor(&self) -> bool { self.sr & SR_SUPERVISOR != 0 }
+    fn supervisor(&self) -> bool {
+        self.sr & SR_SUPERVISOR != 0
+    }
 
     fn enter_supervisor(&mut self) {
         if !self.supervisor() {
@@ -868,10 +1273,21 @@ impl Cpu {
     fn indexed_address<B: Bus>(&mut self, bus: &mut B, base: u32) -> Result<u32, CpuError> {
         let extension = self.fetch16(bus)?;
         let index_reg = ((extension >> 12) & 7) as usize;
-        let index = if extension & 0x8000 != 0 { self.a[index_reg] } else { self.d[index_reg] };
-        let index = if extension & 0x0800 != 0 { index } else { index as u16 as i16 as i32 as u32 };
+        let index = if extension & 0x8000 != 0 {
+            self.a[index_reg]
+        } else {
+            self.d[index_reg]
+        };
+        let index = if extension & 0x0800 != 0 {
+            index
+        } else {
+            index as u16 as i16 as i32 as u32
+        };
         let displacement = extension as u8 as i8 as i32;
-        Ok(add_displacement(base.wrapping_add(index) & 0x00ff_ffff, displacement))
+        Ok(add_displacement(
+            base.wrapping_add(index) & 0x00ff_ffff,
+            displacement,
+        ))
     }
 
     fn ea_address<B: Bus>(&mut self, bus: &mut B, mode: u8, reg: usize) -> Result<u32, CpuError> {
@@ -900,7 +1316,13 @@ impl Cpu {
         })
     }
 
-    fn read_ea<B: Bus>(&mut self, bus: &mut B, size: Size, mode: u8, reg: usize) -> Result<u32, CpuError> {
+    fn read_ea<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        size: Size,
+        mode: u8,
+        reg: usize,
+    ) -> Result<u32, CpuError> {
         let value = match mode {
             0 => self.d[reg] & size.mask(),
             1 => self.a[reg] & size.mask(),
@@ -953,7 +1375,14 @@ impl Cpu {
         Ok(value)
     }
 
-    fn write_ea<B: Bus>(&mut self, bus: &mut B, size: Size, mode: u8, reg: usize, value: u32) -> Result<(), CpuError> {
+    fn write_ea<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        size: Size,
+        mode: u8,
+        reg: usize,
+        value: u32,
+    ) -> Result<(), CpuError> {
         match mode {
             0 => {
                 let mask = size.mask();
@@ -987,23 +1416,37 @@ impl Cpu {
         Ok(())
     }
 
-    fn exec_unary_rmw<B: Bus>(&mut self, bus: &mut B, opcode: u16, operation: u8) -> Result<u32, CpuError> {
-        let size = decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
+    fn exec_unary_rmw<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        opcode: u16,
+        operation: u8,
+    ) -> Result<u32, CpuError> {
+        let size =
+            decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
         let mode = ((opcode >> 3) & 7) as u8;
         let reg = (opcode & 7) as usize;
-        if !legal_data_alterable(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+        if !legal_data_alterable(mode, reg) {
+            return Err(CpuError::IllegalOpcode { opcode });
+        }
         let target = self.resolve_rmw(bus, size, mode, reg)?;
         let value = self.read_rmw(bus, size, target)?;
         let result = match operation {
-            0 => { // NEGX
+            0 => {
+                // NEGX
                 let old_z = self.sr & CCR_Z != 0;
                 let x = u32::from(self.sr & CCR_X != 0);
                 let r = self.alu_sub(size, 0, value.wrapping_add(x), true);
-                if r & size.mask() == 0 && old_z { self.sr |= CCR_Z; } else { self.sr &= !CCR_Z; }
+                if r & size.mask() == 0 && old_z {
+                    self.sr |= CCR_Z;
+                } else {
+                    self.sr &= !CCR_Z;
+                }
                 r
             }
             1 => self.alu_sub(size, 0, value, true), // NEG
-            2 => { // NOT
+            2 => {
+                // NOT
                 let r = (!value) & size.mask();
                 self.set_logic_flags(size, r);
                 r
@@ -1011,13 +1454,23 @@ impl Cpu {
             _ => unreachable!(),
         };
         self.write_rmw(bus, size, target, result)?;
-        Ok(if mode == 0 { if size == Size::Long { 6 } else { 4 } } else { 8 })
+        Ok(if mode == 0 {
+            if size == Size::Long {
+                6
+            } else {
+                4
+            }
+        } else {
+            8
+        })
     }
 
     fn exec_tas<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<u32, CpuError> {
         let mode = ((opcode >> 3) & 7) as u8;
         let reg = (opcode & 7) as usize;
-        if !legal_data_alterable(mode, reg) { return Err(CpuError::IllegalOpcode { opcode }); }
+        if !legal_data_alterable(mode, reg) {
+            return Err(CpuError::IllegalOpcode { opcode });
+        }
         let target = self.resolve_rmw(bus, Size::Byte, mode, reg)?;
         let value = self.read_rmw(bus, Size::Byte, target)? & 0xff;
         self.set_logic_flags(Size::Byte, value);
@@ -1027,22 +1480,45 @@ impl Cpu {
 
     fn exec_addq_subq<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<u32, CpuError> {
         let mut quick = ((opcode >> 9) & 7) as u32;
-        if quick == 0 { quick = 8; }
+        if quick == 0 {
+            quick = 8;
+        }
         let subtract = opcode & 0x0100 != 0;
-        let size = decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
+        let size =
+            decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
         let mode = ((opcode >> 3) & 7) as u8;
         let reg = (opcode & 7) as usize;
         if mode == 1 {
-            if size == Size::Byte { return Err(CpuError::UnimplementedOpcode { opcode }); }
-            self.a[reg] = if subtract { self.a[reg].wrapping_sub(quick) } else { self.a[reg].wrapping_add(quick) };
+            if size == Size::Byte {
+                return Err(CpuError::UnimplementedOpcode { opcode });
+            }
+            self.a[reg] = if subtract {
+                self.a[reg].wrapping_sub(quick)
+            } else {
+                self.a[reg].wrapping_add(quick)
+            };
             return Ok(8);
         }
-        if mode == 7 && reg >= 2 { return Err(CpuError::UnimplementedOpcode { opcode }); }
+        if mode == 7 && reg >= 2 {
+            return Err(CpuError::UnimplementedOpcode { opcode });
+        }
         let target = self.resolve_rmw(bus, size, mode, reg)?;
         let dst = self.read_rmw(bus, size, target)?;
-        let result = if subtract { self.alu_sub(size, dst, quick, true) } else { self.alu_add(size, dst, quick, true) };
+        let result = if subtract {
+            self.alu_sub(size, dst, quick, true)
+        } else {
+            self.alu_add(size, dst, quick, true)
+        };
         self.write_rmw(bus, size, target, result)?;
-        Ok(if mode == 0 { if size == Size::Long { 8 } else { 4 } } else { 8 })
+        Ok(if mode == 0 {
+            if size == Size::Long {
+                8
+            } else {
+                4
+            }
+        } else {
+            8
+        })
     }
 
     fn exec_shift_memory<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<u32, CpuError> {
@@ -1075,24 +1551,45 @@ impl Cpu {
             (r, out)
         };
         self.sr &= !(CCR_N | CCR_Z | CCR_V | CCR_C);
-        if result & 0x8000 != 0 { self.sr |= CCR_N; }
-        if result == 0 { self.sr |= CCR_Z; }
-        if operation == 0 && left && ((value ^ result) & 0x8000 != 0) { self.sr |= CCR_V; }
-        if shifted { self.sr |= CCR_C; }
+        if result & 0x8000 != 0 {
+            self.sr |= CCR_N;
+        }
+        if result == 0 {
+            self.sr |= CCR_Z;
+        }
+        if operation == 0 && left && ((value ^ result) & 0x8000 != 0) {
+            self.sr |= CCR_V;
+        }
+        if shifted {
+            self.sr |= CCR_C;
+        }
         if operation != 3 {
-            if shifted { self.sr |= CCR_X; } else { self.sr &= !CCR_X; }
+            if shifted {
+                self.sr |= CCR_X;
+            } else {
+                self.sr &= !CCR_X;
+            }
         }
         self.write_rmw(bus, Size::Word, target, result)?;
         Ok(8)
     }
 
     fn exec_shift_register(&mut self, opcode: u16) -> Result<u32, CpuError> {
-        let size = decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
+        let size =
+            decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
         let reg = (opcode & 7) as usize;
         let left = opcode & 0x0100 != 0;
         let use_register_count = opcode & 0x0020 != 0;
         let count_field = ((opcode >> 9) & 7) as usize;
-        let count = if use_register_count { self.d[count_field] & 63 } else { if count_field == 0 { 8 } else { count_field as u32 } };
+        let count = if use_register_count {
+            self.d[count_field] & 63
+        } else {
+            if count_field == 0 {
+                8
+            } else {
+                count_field as u32
+            }
+        };
         let kind = ((opcode >> 3) & 3) as u8; // 0 AS, 1 LS, 2 ROX, 3 RO
         let mask = size.mask();
         let sign = size.sign();
@@ -1108,7 +1605,9 @@ impl Cpu {
                     3 => ((value << 1) & mask) | u32::from(last),
                     _ => (value << 1) & mask,
                 };
-                if kind == 0 && ((value ^ next) & sign != 0) { overflow = true; }
+                if kind == 0 && ((value ^ next) & sign != 0) {
+                    overflow = true;
+                }
                 value = next;
             } else {
                 last = value & 1 != 0;
@@ -1119,33 +1618,62 @@ impl Cpu {
                     _ => value >> 1,
                 };
             }
-            if kind == 2 { x = last; }
+            if kind == 2 {
+                x = last;
+            }
         }
         self.d[reg] = (self.d[reg] & !mask) | value;
         self.sr &= !(CCR_N | CCR_Z | CCR_V | CCR_C);
-        if value & sign != 0 { self.sr |= CCR_N; }
-        if value == 0 { self.sr |= CCR_Z; }
-        if kind == 0 && left && overflow { self.sr |= CCR_V; }
+        if value & sign != 0 {
+            self.sr |= CCR_N;
+        }
+        if value == 0 {
+            self.sr |= CCR_Z;
+        }
+        if kind == 0 && left && overflow {
+            self.sr |= CCR_V;
+        }
         if count != 0 {
-            if last { self.sr |= CCR_C; }
+            if last {
+                self.sr |= CCR_C;
+            }
             if kind != 3 {
                 if kind == 2 {
-                    if x { self.sr |= CCR_X; } else { self.sr &= !CCR_X; }
+                    if x {
+                        self.sr |= CCR_X;
+                    } else {
+                        self.sr &= !CCR_X;
+                    }
                 } else {
-                    if last { self.sr |= CCR_X; } else { self.sr &= !CCR_X; }
+                    if last {
+                        self.sr |= CCR_X;
+                    } else {
+                        self.sr &= !CCR_X;
+                    }
                 }
             }
         } else if kind == 2 {
-            if x { self.sr |= CCR_C; }
+            if x {
+                self.sr |= CCR_C;
+            }
         }
         Ok(6 + 2 * count)
     }
 
-    fn exec_movem<B: Bus>(&mut self, bus: &mut B, opcode: u16, mem_to_regs: bool) -> Result<u32, CpuError> {
+    fn exec_movem<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        opcode: u16,
+        mem_to_regs: bool,
+    ) -> Result<u32, CpuError> {
         let mode = ((opcode >> 3) & 7) as u8;
         let reg = (opcode & 7) as usize;
         let long = opcode & 0x0040 != 0;
-        if if mem_to_regs { !legal_movem_from_memory(mode, reg) } else { !legal_movem_to_memory(mode, reg) } {
+        if if mem_to_regs {
+            !legal_movem_from_memory(mode, reg)
+        } else {
+            !legal_movem_to_memory(mode, reg)
+        } {
             return Err(CpuError::IllegalOpcode { opcode });
         }
         let mask = self.fetch16(bus)?;
@@ -1153,11 +1681,17 @@ impl Cpu {
         let step = if long { 4 } else { 2 };
         if !mem_to_regs && mode == 4 {
             for bit in 0..16 {
-                if mask & (1 << bit) == 0 { continue; }
+                if mask & (1 << bit) == 0 {
+                    continue;
+                }
                 self.a[reg] = self.a[reg].wrapping_sub(step) & 0x00ff_ffff;
                 let value = if bit < 8 {
                     let source = 7 - bit;
-                    if source == reg { self.a[reg] } else { self.a[source] }
+                    if source == reg {
+                        self.a[reg]
+                    } else {
+                        self.a[source]
+                    }
                 } else {
                     self.d[15 - bit]
                 };
@@ -1166,18 +1700,34 @@ impl Cpu {
         } else {
             let mut address = self.ea_address(bus, mode, reg)?;
             for bit in 0..16 {
-                if mask & (1 << bit) == 0 { continue; }
+                if mask & (1 << bit) == 0 {
+                    continue;
+                }
                 if mem_to_regs {
                     let raw = self.read_mem(bus, size, address)?;
-                    let value = if long { raw } else { raw as u16 as i16 as i32 as u32 };
-                    if bit < 8 { self.d[bit] = value; } else { self.a[bit - 8] = value; }
+                    let value = if long {
+                        raw
+                    } else {
+                        raw as u16 as i16 as i32 as u32
+                    };
+                    if bit < 8 {
+                        self.d[bit] = value;
+                    } else {
+                        self.a[bit - 8] = value;
+                    }
                 } else {
-                    let value = if bit < 8 { self.d[bit] } else { self.a[bit - 8] };
+                    let value = if bit < 8 {
+                        self.d[bit]
+                    } else {
+                        self.a[bit - 8]
+                    };
                     self.write_mem(bus, size, address, value)?;
                 }
                 address = address.wrapping_add(step) & 0x00ff_ffff;
             }
-            if mem_to_regs && mode == 3 { self.a[reg] = address; }
+            if mem_to_regs && mode == 3 {
+                self.a[reg] = address;
+            }
         }
         let count = mask.count_ones();
         Ok(8 + count * if long { 8 } else { 4 })
@@ -1193,7 +1743,9 @@ impl Cpu {
         if reg_to_mem {
             let value = self.d[dn];
             if long {
-                for i in 0..4 { self.write_mem(bus, Size::Byte, address + i * 2, value >> (24 - i * 8))?; }
+                for i in 0..4 {
+                    self.write_mem(bus, Size::Byte, address + i * 2, value >> (24 - i * 8))?;
+                }
             } else {
                 self.write_mem(bus, Size::Byte, address, value >> 8)?;
                 self.write_mem(bus, Size::Byte, address + 2, value)?;
@@ -1201,21 +1753,42 @@ impl Cpu {
         } else {
             let count = if long { 4 } else { 2 };
             let mut value = 0u32;
-            for i in 0..count { value = (value << 8) | self.read_mem(bus, Size::Byte, address + i * 2)?; }
-            if long { self.d[dn] = value; } else { self.d[dn] = (self.d[dn] & 0xffff_0000) | value; }
+            for i in 0..count {
+                value = (value << 8) | self.read_mem(bus, Size::Byte, address + i * 2)?;
+            }
+            if long {
+                self.d[dn] = value;
+            } else {
+                self.d[dn] = (self.d[dn] & 0xffff_0000) | value;
+            }
         }
         Ok(if long { 24 } else { 16 })
     }
 
-    fn exec_bit_op<B: Bus>(&mut self, bus: &mut B, operation: u8, mode: u8, reg: usize, bit: u32) -> Result<u32, CpuError> {
-        let legal = if operation == 0 { legal_data_read(mode, reg) } else { legal_data_alterable(mode, reg) };
+    fn exec_bit_op<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        operation: u8,
+        mode: u8,
+        reg: usize,
+        bit: u32,
+    ) -> Result<u32, CpuError> {
+        let legal = if operation == 0 {
+            legal_data_read(mode, reg)
+        } else {
+            legal_data_alterable(mode, reg)
+        };
         if !legal {
             return Err(CpuError::IllegalOpcode { opcode: 0 });
         }
         if mode == 0 {
             let mask = 1u32 << (bit & 31);
             let was_set = self.d[reg] & mask != 0;
-            if was_set { self.sr &= !CCR_Z; } else { self.sr |= CCR_Z; }
+            if was_set {
+                self.sr &= !CCR_Z;
+            } else {
+                self.sr |= CCR_Z;
+            }
             match operation {
                 0 => {}
                 1 => self.d[reg] ^= mask,
@@ -1229,7 +1802,11 @@ impl Cpu {
         let value = self.read_rmw(bus, Size::Byte, target)?;
         let mask = 1u32 << (bit & 7);
         let was_set = value & mask != 0;
-        if was_set { self.sr &= !CCR_Z; } else { self.sr |= CCR_Z; }
+        if was_set {
+            self.sr &= !CCR_Z;
+        } else {
+            self.sr |= CCR_Z;
+        }
         if operation != 0 {
             let result = match operation {
                 1 => value ^ mask,
@@ -1242,7 +1819,12 @@ impl Cpu {
         Ok(8)
     }
 
-    fn exec_abcd_sbcd<B: Bus>(&mut self, bus: &mut B, opcode: u16, add: bool) -> Result<u32, CpuError> {
+    fn exec_abcd_sbcd<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        opcode: u16,
+        add: bool,
+    ) -> Result<u32, CpuError> {
         let dst_reg = ((opcode >> 9) & 7) as usize;
         let src_reg = (opcode & 7) as usize;
         let memory = opcode & 0x0008 != 0;
@@ -1261,23 +1843,37 @@ impl Cpu {
         let (result, carry) = if add {
             let binary = dst as i16 + src as i16 + x;
             let mut adjusted = binary;
-            if (dst & 0x0f) as i16 + (src & 0x0f) as i16 + x > 9 { adjusted += 0x06; }
+            if (dst & 0x0f) as i16 + (src & 0x0f) as i16 + x > 9 {
+                adjusted += 0x06;
+            }
             let carry = adjusted > 0x99;
-            if carry { adjusted += 0x60; }
+            if carry {
+                adjusted += 0x60;
+            }
             (adjusted as u8, carry)
         } else {
             let binary = dst as i16 - src as i16 - x;
             let low_borrow = (dst & 0x0f) as i16 - (src & 0x0f) as i16 - x < 0;
             let mut adjusted = binary;
-            if low_borrow { adjusted -= 0x06; }
+            if low_borrow {
+                adjusted -= 0x06;
+            }
             let borrow = adjusted < 0;
-            if borrow { adjusted -= 0x60; }
+            if borrow {
+                adjusted -= 0x60;
+            }
             (adjusted as u8, borrow)
         };
         self.sr &= !(CCR_X | CCR_N | CCR_Z | CCR_V | CCR_C);
-        if result & 0x80 != 0 { self.sr |= CCR_N; }
-        if result == 0 && old_z { self.sr |= CCR_Z; }
-        if carry { self.sr |= CCR_X | CCR_C; }
+        if result & 0x80 != 0 {
+            self.sr |= CCR_N;
+        }
+        if result == 0 && old_z {
+            self.sr |= CCR_Z;
+        }
+        if carry {
+            self.sr |= CCR_X | CCR_C;
+        }
         // V is undefined for BCD instructions on the 68000; leave it clear deterministically.
         if let Some(address) = dst_addr {
             self.write_mem(bus, Size::Byte, address, result as u32)?;
@@ -1303,7 +1899,12 @@ impl Cpu {
         Ok(6)
     }
 
-    fn exec_div<B: Bus>(&mut self, bus: &mut B, opcode: u16, instruction_pc: u32) -> Result<u32, CpuError> {
+    fn exec_div<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        opcode: u16,
+        instruction_pc: u32,
+    ) -> Result<u32, CpuError> {
         let signed = opcode & 0x0100 != 0;
         let dn = ((opcode >> 9) & 7) as usize;
         let mode = ((opcode >> 3) & 7) as u8;
@@ -1313,7 +1914,11 @@ impl Cpu {
         }
         let divisor_raw = self.read_ea(bus, Size::Word, mode, reg)? as u16;
         if divisor_raw == 0 {
-            return Err(CpuError::Exception { vector: 5, pc: instruction_pc, cycles: 38 });
+            return Err(CpuError::Exception {
+                vector: 5,
+                pc: instruction_pc,
+                cycles: 38,
+            });
         }
         let dividend = self.d[dn];
         if signed {
@@ -1332,8 +1937,12 @@ impl Cpu {
             let remainder = dividend_signed % divisor;
             self.d[dn] = ((remainder as i16 as u16 as u32) << 16) | (quotient as i16 as u16 as u32);
             self.sr &= !(CCR_N | CCR_Z | CCR_V | CCR_C);
-            if quotient == 0 { self.sr |= CCR_Z; }
-            if quotient < 0 { self.sr |= CCR_N; }
+            if quotient == 0 {
+                self.sr |= CCR_Z;
+            }
+            if quotient < 0 {
+                self.sr |= CCR_N;
+            }
         } else {
             let divisor = divisor_raw as u32;
             let quotient = dividend / divisor;
@@ -1345,8 +1954,12 @@ impl Cpu {
             let remainder = dividend % divisor;
             self.d[dn] = (remainder << 16) | quotient;
             self.sr &= !(CCR_N | CCR_Z | CCR_V | CCR_C);
-            if quotient == 0 { self.sr |= CCR_Z; }
-            if quotient & 0x8000 != 0 { self.sr |= CCR_N; }
+            if quotient == 0 {
+                self.sr |= CCR_Z;
+            }
+            if quotient & 0x8000 != 0 {
+                self.sr |= CCR_N;
+            }
         }
         Ok(if signed { 158 } else { 140 })
     }
@@ -1370,7 +1983,12 @@ impl Cpu {
         Ok(70)
     }
 
-    fn exec_addx_subx<B: Bus>(&mut self, bus: &mut B, opcode: u16, add: bool) -> Result<u32, CpuError> {
+    fn exec_addx_subx<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        opcode: u16,
+        add: bool,
+    ) -> Result<u32, CpuError> {
         let size_bits = (opcode >> 6) & 3;
         let size = decode_size(size_bits).ok_or(CpuError::UnimplementedOpcode { opcode })?;
         let dst_reg = ((opcode >> 9) & 7) as usize;
@@ -1382,9 +2000,19 @@ impl Cpu {
             let sa = self.a[src_reg];
             self.a[dst_reg] = self.a[dst_reg].wrapping_sub(size.bytes(dst_reg)) & 0x00ff_ffff;
             let da = self.a[dst_reg];
-            (self.read_mem(bus, size, sa)?, self.read_mem(bus, size, da)?, Some(sa), Some(da))
+            (
+                self.read_mem(bus, size, sa)?,
+                self.read_mem(bus, size, da)?,
+                Some(sa),
+                Some(da),
+            )
         } else {
-            (self.d[src_reg] & size.mask(), self.d[dst_reg] & size.mask(), None, None)
+            (
+                self.d[src_reg] & size.mask(),
+                self.d[dst_reg] & size.mask(),
+                None,
+                None,
+            )
         };
         let mask = size.mask() as u64;
         let sign = size.sign();
@@ -1401,10 +2029,18 @@ impl Cpu {
             (r, (dst as u64) < subtrahend, ov)
         };
         self.sr &= !(CCR_X | CCR_N | CCR_Z | CCR_V | CCR_C);
-        if result & sign != 0 { self.sr |= CCR_N; }
-        if result == 0 && old_z { self.sr |= CCR_Z; }
-        if overflow { self.sr |= CCR_V; }
-        if carry { self.sr |= CCR_C | CCR_X; }
+        if result & sign != 0 {
+            self.sr |= CCR_N;
+        }
+        if result == 0 && old_z {
+            self.sr |= CCR_Z;
+        }
+        if overflow {
+            self.sr |= CCR_V;
+        }
+        if carry {
+            self.sr |= CCR_C | CCR_X;
+        }
         if let Some(address) = dst_addr {
             self.write_mem(bus, size, address, result)?;
         } else {
@@ -1412,11 +2048,18 @@ impl Cpu {
             self.d[dst_reg] = (self.d[dst_reg] & !mask32) | result;
         }
         let _ = src_addr;
-        Ok(if memory { 18 } else if size == Size::Long { 8 } else { 4 })
+        Ok(if memory {
+            18
+        } else if size == Size::Long {
+            8
+        } else {
+            4
+        })
     }
 
     fn exec_cmpm<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<u32, CpuError> {
-        let size = decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
+        let size =
+            decode_size((opcode >> 6) & 3).ok_or(CpuError::UnimplementedOpcode { opcode })?;
         let dst_reg = ((opcode >> 9) & 7) as usize;
         let src_reg = (opcode & 7) as usize;
         let src_addr = self.a[src_reg];
@@ -1429,7 +2072,13 @@ impl Cpu {
         Ok(12)
     }
 
-    fn resolve_rmw<B: Bus>(&mut self, bus: &mut B, size: Size, mode: u8, reg: usize) -> Result<RmwTarget, CpuError> {
+    fn resolve_rmw<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        size: Size,
+        mode: u8,
+        reg: usize,
+    ) -> Result<RmwTarget, CpuError> {
         Ok(match mode {
             0 => RmwTarget::DataReg(reg),
             2 => RmwTarget::Memory(self.a[reg]),
@@ -1450,20 +2099,33 @@ impl Cpu {
                 let base = self.a[reg];
                 RmwTarget::Memory(self.indexed_address(bus, base)?)
             }
-            7 if reg == 0 => RmwTarget::Memory(self.fetch16(bus)? as i16 as i32 as u32 & 0x00ff_ffff),
+            7 if reg == 0 => {
+                RmwTarget::Memory(self.fetch16(bus)? as i16 as i32 as u32 & 0x00ff_ffff)
+            }
             7 if reg == 1 => RmwTarget::Memory(self.fetch32(bus)? & 0x00ff_ffff),
             _ => return Err(CpuError::UnimplementedOpcode { opcode: 0 }),
         })
     }
 
-    fn read_rmw<B: Bus>(&self, bus: &mut B, size: Size, target: RmwTarget) -> Result<u32, CpuError> {
+    fn read_rmw<B: Bus>(
+        &self,
+        bus: &mut B,
+        size: Size,
+        target: RmwTarget,
+    ) -> Result<u32, CpuError> {
         match target {
             RmwTarget::DataReg(reg) => Ok(self.d[reg] & size.mask()),
             RmwTarget::Memory(address) => self.read_mem(bus, size, address),
         }
     }
 
-    fn write_rmw<B: Bus>(&mut self, bus: &mut B, size: Size, target: RmwTarget, value: u32) -> Result<(), CpuError> {
+    fn write_rmw<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        size: Size,
+        target: RmwTarget,
+        value: u32,
+    ) -> Result<(), CpuError> {
         match target {
             RmwTarget::DataReg(reg) => {
                 let mask = size.mask();
@@ -1484,7 +2146,13 @@ impl Cpu {
         result.map_err(|fault| CpuError::DataAccess { fault, read: true })
     }
 
-    fn write_mem<B: Bus>(&self, bus: &mut B, size: Size, address: u32, value: u32) -> Result<(), CpuError> {
+    fn write_mem<B: Bus>(
+        &self,
+        bus: &mut B,
+        size: Size,
+        address: u32,
+        value: u32,
+    ) -> Result<(), CpuError> {
         bus.set_purpose(BusPurpose::Data);
         let result = match size {
             Size::Byte => bus.write8(address, value as u8),
@@ -1523,8 +2191,12 @@ impl Cpu {
     fn set_logic_flags(&mut self, size: Size, value: u32) {
         self.sr &= !(CCR_N | CCR_Z | CCR_V | CCR_C);
         let value = value & size.mask();
-        if value == 0 { self.sr |= CCR_Z; }
-        if value & size.sign() != 0 { self.sr |= CCR_N; }
+        if value == 0 {
+            self.sr |= CCR_Z;
+        }
+        if value & size.sign() != 0 {
+            self.sr |= CCR_N;
+        }
     }
 
     fn alu_add(&mut self, size: Size, dst: u32, src: u32) -> u32 {
@@ -1534,11 +2206,23 @@ impl Cpu {
         let b = src & mask;
         let result = a.wrapping_add(b) & mask;
         self.sr &= !(CCR_X | CCR_N | CCR_Z | CCR_V | CCR_C);
-        if result == 0 { self.sr |= CCR_Z; }
-        if result & sign != 0 { self.sr |= CCR_N; }
-        if (!(a ^ b) & (a ^ result) & sign) != 0 { self.sr |= CCR_V; }
-        let carry = if size == Size::Long { (a as u64 + b as u64) > u32::MAX as u64 } else { a + b > mask };
-        if carry { self.sr |= CCR_C | CCR_X; }
+        if result == 0 {
+            self.sr |= CCR_Z;
+        }
+        if result & sign != 0 {
+            self.sr |= CCR_N;
+        }
+        if (!(a ^ b) & (a ^ result) & sign) != 0 {
+            self.sr |= CCR_V;
+        }
+        let carry = if size == Size::Long {
+            (a as u64 + b as u64) > u32::MAX as u64
+        } else {
+            a + b > mask
+        };
+        if carry {
+            self.sr |= CCR_C | CCR_X;
+        }
         result
     }
 
@@ -1550,12 +2234,20 @@ impl Cpu {
         let result = a.wrapping_sub(b) & mask;
         let old_x = self.sr & CCR_X;
         self.sr &= !(CCR_X | CCR_N | CCR_Z | CCR_V | CCR_C);
-        if result == 0 { self.sr |= CCR_Z; }
-        if result & sign != 0 { self.sr |= CCR_N; }
-        if ((a ^ b) & (a ^ result) & sign) != 0 { self.sr |= CCR_V; }
+        if result == 0 {
+            self.sr |= CCR_Z;
+        }
+        if result & sign != 0 {
+            self.sr |= CCR_N;
+        }
+        if ((a ^ b) & (a ^ result) & sign) != 0 {
+            self.sr |= CCR_V;
+        }
         if b > a {
             self.sr |= CCR_C;
-            if update_x { self.sr |= CCR_X; }
+            if update_x {
+                self.sr |= CCR_X;
+            }
         } else if !update_x {
             self.sr |= old_x;
         }
@@ -1565,8 +2257,12 @@ impl Cpu {
     fn set_move_flags(&mut self, size: Size, value: u32) {
         self.sr &= !(CCR_N | CCR_Z | CCR_V | CCR_C);
         let value = value & size.mask();
-        if value == 0 { self.sr |= CCR_Z; }
-        if value & size.sign() != 0 { self.sr |= CCR_N; }
+        if value == 0 {
+            self.sr |= CCR_Z;
+        }
+        if value & size.sign() != 0 {
+            self.sr |= CCR_N;
+        }
     }
 
     fn fetch16<B: Bus>(&mut self, bus: &mut B) -> Result<u16, CpuError> {
@@ -1613,18 +2309,31 @@ impl Cpu {
 
     fn branch_displacement<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<i32, CpuError> {
         let short = opcode as u8 as i8;
-        if short == 0 { Ok(self.fetch16(bus)? as i16 as i32) } else { Ok(short as i32) }
+        if short == 0 {
+            Ok(self.fetch16(bus)? as i16 as i32)
+        } else {
+            Ok(short as i32)
+        }
     }
 
     fn set_nz32(&mut self, value: u32) {
         self.sr &= !(CCR_N | CCR_Z | CCR_V | CCR_C);
-        if value == 0 { self.sr |= CCR_Z; }
-        if value & 0x8000_0000 != 0 { self.sr |= CCR_N; }
+        if value == 0 {
+            self.sr |= CCR_Z;
+        }
+        if value & 0x8000_0000 != 0 {
+            self.sr |= CCR_N;
+        }
     }
 }
 
 fn decode_size(bits: u16) -> Option<Size> {
-    match bits { 0 => Some(Size::Byte), 1 => Some(Size::Word), 2 => Some(Size::Long), _ => None }
+    match bits {
+        0 => Some(Size::Byte),
+        1 => Some(Size::Word),
+        2 => Some(Size::Long),
+        _ => None,
+    }
 }
 
 fn add_displacement(pc: u32, displacement: i32) -> u32 {
@@ -1636,25 +2345,24 @@ mod tests {
 
     #[test]
     fn interrupt_acceptance_respects_mask_and_uses_autovector() {
-        let mut bus=boot_bus();
-        bus.write32(27*4,0x360).unwrap();
-        let mut cpu=Cpu::default();
+        let mut bus = boot_bus();
+        bus.write32(27 * 4, 0x360).unwrap();
+        let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
-        cpu.sr=(cpu.sr & !0x0700)|0x0200;
-        let old_pc=cpu.pc;
-        let old_sp=cpu.a[7];
+        cpu.sr = (cpu.sr & !0x0700) | 0x0200;
+        let old_pc = cpu.pc;
+        let old_sp = cpu.a[7];
 
-        assert!(!cpu.accept_interrupt(&mut bus,2).unwrap());
-        assert_eq!(cpu.pc,old_pc);
+        assert!(!cpu.accept_interrupt(&mut bus, 2).unwrap());
+        assert_eq!(cpu.pc, old_pc);
 
-        assert!(cpu.accept_interrupt(&mut bus,3).unwrap());
-        assert_eq!(cpu.pc,0x360);
-        assert_eq!(cpu.interrupt_mask(),3);
-        assert_eq!(cpu.a[7],old_sp-6);
-        assert_eq!(bus.read16(cpu.a[7]).unwrap() & 0x0700,0x0200);
-        assert_eq!(bus.read32(cpu.a[7]+2).unwrap(),old_pc);
+        assert!(cpu.accept_interrupt(&mut bus, 3).unwrap());
+        assert_eq!(cpu.pc, 0x360);
+        assert_eq!(cpu.interrupt_mask(), 3);
+        assert_eq!(cpu.a[7], old_sp - 6);
+        assert_eq!(bus.read16(cpu.a[7]).unwrap() & 0x0700, 0x0200);
+        assert_eq!(bus.read32(cpu.a[7] + 2).unwrap(), old_pc);
     }
-
 
     use super::*;
     use amilea_bus::{BusAccess, BusEvent, BusMaster, BusPurpose, ObservedBus, RamBus};
@@ -1678,8 +2386,12 @@ mod tests {
         let mut cpu_events = Vec::new();
         let mut bus_events = Vec::new();
         {
-            let mut observed_bus =
-                ObservedBus::new(&mut bus, &mut |event| bus_events.push(event), BusMaster::Cpu, 24);
+            let mut observed_bus = ObservedBus::new(
+                &mut bus,
+                &mut |event| bus_events.push(event),
+                BusMaster::Cpu,
+                24,
+            );
             assert_eq!(
                 cpu.step_observed(&mut observed_bus, &mut |event| cpu_events.push(event)),
                 Ok(50)
@@ -1689,14 +2401,86 @@ mod tests {
         assert_eq!(
             bus_events,
             vec![
-                BusEvent { cycle: 24, master: BusMaster::Cpu, purpose: BusPurpose::InstructionFetch, access: BusAccess::Read, address: 0x100, size: 2, value: Some(0x3010), fault: None },
-                BusEvent { cycle: 25, master: BusMaster::Cpu, purpose: BusPurpose::Data, access: BusAccess::Read, address: 0x201, size: 2, value: None, fault: Some(amilea_bus::BusFault::AddressError) },
-                BusEvent { cycle: 26, master: BusMaster::Cpu, purpose: BusPurpose::Stack, access: BusAccess::Write, address: 0x2ffc, size: 4, value: Some(0x100), fault: None },
-                BusEvent { cycle: 27, master: BusMaster::Cpu, purpose: BusPurpose::Stack, access: BusAccess::Write, address: 0x2ffa, size: 2, value: Some(0x2700), fault: None },
-                BusEvent { cycle: 28, master: BusMaster::Cpu, purpose: BusPurpose::Stack, access: BusAccess::Write, address: 0x2ff8, size: 2, value: Some(0x3010), fault: None },
-                BusEvent { cycle: 29, master: BusMaster::Cpu, purpose: BusPurpose::Stack, access: BusAccess::Write, address: 0x2ff4, size: 4, value: Some(0x201), fault: None },
-                BusEvent { cycle: 30, master: BusMaster::Cpu, purpose: BusPurpose::Stack, access: BusAccess::Write, address: 0x2ff2, size: 2, value: Some(0x1d), fault: None },
-                BusEvent { cycle: 31, master: BusMaster::Cpu, purpose: BusPurpose::VectorFetch, access: BusAccess::Read, address: 0x0c, size: 4, value: Some(0x260), fault: None },
+                BusEvent {
+                    cycle: 24,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::InstructionFetch,
+                    access: BusAccess::Read,
+                    address: 0x100,
+                    size: 2,
+                    value: Some(0x3010),
+                    fault: None
+                },
+                BusEvent {
+                    cycle: 25,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::Data,
+                    access: BusAccess::Read,
+                    address: 0x201,
+                    size: 2,
+                    value: None,
+                    fault: Some(amilea_bus::BusFault::AddressError)
+                },
+                BusEvent {
+                    cycle: 26,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::Stack,
+                    access: BusAccess::Write,
+                    address: 0x2ffc,
+                    size: 4,
+                    value: Some(0x100),
+                    fault: None
+                },
+                BusEvent {
+                    cycle: 27,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::Stack,
+                    access: BusAccess::Write,
+                    address: 0x2ffa,
+                    size: 2,
+                    value: Some(0x2700),
+                    fault: None
+                },
+                BusEvent {
+                    cycle: 28,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::Stack,
+                    access: BusAccess::Write,
+                    address: 0x2ff8,
+                    size: 2,
+                    value: Some(0x3010),
+                    fault: None
+                },
+                BusEvent {
+                    cycle: 29,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::Stack,
+                    access: BusAccess::Write,
+                    address: 0x2ff4,
+                    size: 4,
+                    value: Some(0x201),
+                    fault: None
+                },
+                BusEvent {
+                    cycle: 30,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::Stack,
+                    access: BusAccess::Write,
+                    address: 0x2ff2,
+                    size: 2,
+                    value: Some(0x1d),
+                    fault: None
+                },
+                BusEvent {
+                    cycle: 31,
+                    master: BusMaster::Cpu,
+                    purpose: BusPurpose::VectorFetch,
+                    access: BusAccess::Read,
+                    address: 0x0c,
+                    size: 4,
+                    value: Some(0x260),
+                    fault: None
+                },
             ]
         );
         assert_eq!(
@@ -1735,8 +2519,12 @@ mod tests {
         let mut cpu_events = Vec::new();
         let mut bus_events = Vec::new();
         {
-            let mut observed_bus =
-                ObservedBus::new(&mut bus, &mut |event| bus_events.push(event), BusMaster::Cpu, 20);
+            let mut observed_bus = ObservedBus::new(
+                &mut bus,
+                &mut |event| bus_events.push(event),
+                BusMaster::Cpu,
+                20,
+            );
             cpu.step_observed(&mut observed_bus, &mut |event| cpu_events.push(event))
                 .unwrap();
         }
@@ -1787,8 +2575,12 @@ mod tests {
         let mut cpu_events = Vec::new();
         let mut bus_events = Vec::new();
         {
-            let mut observed_bus =
-                ObservedBus::new(&mut bus, &mut |event| bus_events.push(event), BusMaster::Cpu, 12);
+            let mut observed_bus = ObservedBus::new(
+                &mut bus,
+                &mut |event| bus_events.push(event),
+                BusMaster::Cpu,
+                12,
+            );
             assert_eq!(
                 cpu.step_observed(&mut observed_bus, &mut |event| cpu_events.push(event)),
                 Ok(4)
@@ -1827,9 +2619,14 @@ mod tests {
 
     #[test]
     fn movem_long_registers_to_memory_uses_forward_order() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.d[0] = 0x1122_3344; cpu.d[1] = 0x5566_7788; cpu.a[0] = 0x0200;
-        bus.write16(0x100, 0x48d0).unwrap(); bus.write16(0x102, 0x0003).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.d[0] = 0x1122_3344;
+        cpu.d[1] = 0x5566_7788;
+        cpu.a[0] = 0x0200;
+        bus.write16(0x100, 0x48d0).unwrap();
+        bus.write16(0x102, 0x0003).unwrap();
         cpu.step(&mut bus).unwrap();
         assert_eq!(bus.read32(0x200).unwrap(), 0x1122_3344);
         assert_eq!(bus.read32(0x204).unwrap(), 0x5566_7788);
@@ -1837,9 +2634,14 @@ mod tests {
 
     #[test]
     fn movem_long_predecrement_uses_reversed_mask_order() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.d[0] = 0x1122_3344; cpu.a[1] = 0x5566_7788; cpu.a[7] = 0x0300;
-        bus.write16(0x100, 0x48e7).unwrap(); bus.write16(0x102, 0x4080).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.d[0] = 0x1122_3344;
+        cpu.a[1] = 0x5566_7788;
+        cpu.a[7] = 0x0300;
+        bus.write16(0x100, 0x48e7).unwrap();
+        bus.write16(0x102, 0x4080).unwrap();
         cpu.step(&mut bus).unwrap();
         assert_eq!(cpu.a[7], 0x02f8);
         assert_eq!(bus.read32(0x2f8).unwrap(), 0x1122_3344);
@@ -1850,41 +2652,74 @@ mod tests {
     fn memory_events_are_typed_and_mask_addresses() {
         assert_eq!(
             CpuEvent::memory_read(0x0100_0200, 2, 0x1234),
-            CpuEvent::MemoryRead { address: 0x0200, size: 2, value: 0x1234 }
+            CpuEvent::MemoryRead {
+                address: 0x0200,
+                size: 2,
+                value: 0x1234
+            }
         );
         assert_eq!(
             CpuEvent::memory_write(0x0100_0200, 4, 0xdead_beef),
-            CpuEvent::MemoryWrite { address: 0x0200, size: 4, value: 0xdead_beef }
+            CpuEvent::MemoryWrite {
+                address: 0x0200,
+                size: 4,
+                value: 0xdead_beef
+            }
         );
     }
 
     #[test]
     fn observed_divide_by_zero_reports_helper_exception() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         bus.write32(5 * 4, 0x0000_0200).unwrap();
         bus.write16(0x100, 0x80c0).unwrap();
         cpu.d[0] = 0;
         let mut events = Vec::new();
-        let cycles = cpu.step_observed(&mut bus, &mut |event| events.push(event)).unwrap();
+        let cycles = cpu
+            .step_observed(&mut bus, &mut |event| events.push(event))
+            .unwrap();
         assert_eq!(cycles, 38);
-        assert_eq!(events, vec![
-            CpuEvent::Instruction { pc: 0x100, opcode: 0x80c0 },
-            CpuEvent::Exception { vector: 5, pc: 0x100 },
-        ]);
+        assert_eq!(
+            events,
+            vec![
+                CpuEvent::Instruction {
+                    pc: 0x100,
+                    opcode: 0x80c0
+                },
+                CpuEvent::Exception {
+                    vector: 5,
+                    pc: 0x100
+                },
+            ]
+        );
         assert_eq!(cpu.pc, 0x0200);
     }
 
     #[test]
     fn observed_trap_reports_instruction_then_exception() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         bus.write32(32 * 4, 0x0000_0200).unwrap();
         bus.write16(0x100, 0x4e40).unwrap();
         let mut events = Vec::new();
-        cpu.step_observed(&mut bus, &mut |event| events.push(event)).unwrap();
-        assert_eq!(events, vec![
-            CpuEvent::Instruction { pc: 0x100, opcode: 0x4e40 },
-            CpuEvent::Exception { vector: 32, pc: 0x102 },
-        ]);
+        cpu.step_observed(&mut bus, &mut |event| events.push(event))
+            .unwrap();
+        assert_eq!(
+            events,
+            vec![
+                CpuEvent::Instruction {
+                    pc: 0x100,
+                    opcode: 0x4e40
+                },
+                CpuEvent::Exception {
+                    vector: 32,
+                    pc: 0x102
+                },
+            ]
+        );
     }
 
     #[test]
@@ -1893,24 +2728,51 @@ mod tests {
         bus.write32(3 * 4, 0x0000_0200).unwrap();
         bus.write16(0x100, 0x4cd0).unwrap();
         bus.write16(0x102, 0x0001).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.a[0] = 0x0201;
         let mut events = Vec::new();
-        cpu.step_observed(&mut bus, &mut |event| events.push(event)).unwrap();
-        assert_eq!(events, vec![
-            CpuEvent::Instruction { pc: 0x100, opcode: 0x4cd0 },
-            CpuEvent::AccessFault { vector: 3, pc: 0x100, opcode: 0x4cd0, address: 0x0201, read: true, instruction_access: false },
-            CpuEvent::Exception { vector: 3, pc: 0x100 },
-        ]);
+        cpu.step_observed(&mut bus, &mut |event| events.push(event))
+            .unwrap();
+        assert_eq!(
+            events,
+            vec![
+                CpuEvent::Instruction {
+                    pc: 0x100,
+                    opcode: 0x4cd0
+                },
+                CpuEvent::AccessFault {
+                    vector: 3,
+                    pc: 0x100,
+                    opcode: 0x4cd0,
+                    address: 0x0201,
+                    read: true,
+                    instruction_access: false
+                },
+                CpuEvent::Exception {
+                    vector: 3,
+                    pc: 0x100
+                },
+            ]
+        );
     }
 
     #[test]
     fn observed_step_reports_instruction_deterministically() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         bus.write16(0x100, 0x4e71).unwrap();
         let mut events = Vec::new();
-        cpu.step_observed(&mut bus, &mut |event| events.push(event)).unwrap();
-        assert_eq!(events, vec![CpuEvent::Instruction { pc: 0x100, opcode: 0x4e71 }]);
+        cpu.step_observed(&mut bus, &mut |event| events.push(event))
+            .unwrap();
+        assert_eq!(
+            events,
+            vec![CpuEvent::Instruction {
+                pc: 0x100,
+                opcode: 0x4e71
+            }]
+        );
     }
 
     #[test]
@@ -1919,7 +2781,8 @@ mod tests {
         bus.write32(3 * 4, 0x0000_0200).unwrap();
         bus.write16(0x100, 0x4cd0).unwrap();
         bus.write16(0x102, 0x0001).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.a[0] = 0x0201;
         let cycles = cpu.step(&mut bus).unwrap();
         assert_eq!(cycles, 50);
@@ -1937,7 +2800,8 @@ mod tests {
         bus.write32(3 * 4, 0x0000_0200).unwrap();
         bus.write16(0x100, 0x48e0).unwrap();
         bus.write16(0x102, 0x0001).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.a[0] = 0x0205;
         cpu.a[7] = 0x1122_3344;
         let cycles = cpu.step(&mut bus).unwrap();
@@ -1955,14 +2819,18 @@ mod tests {
         bus.write32(4, 0x0000_0100).unwrap();
         bus.write16(0x100, 0x48e0).unwrap();
         bus.write16(0x102, 0x0003).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.a[0] = 0x010c;
         cpu.a[7] = 0x1122_3344;
         cpu.a[6] = 0x5566_7788;
         let err = cpu.step(&mut bus).unwrap_err();
         assert!(matches!(err, CpuError::DataAccess { read: false, .. }));
         assert_eq!(cpu.a[0], 0x0104);
-        assert_eq!(bus.read32(0x108).unwrap_err(), BusError::Unmapped { address: 0x108 });
+        assert_eq!(
+            bus.read32(0x108).unwrap_err(),
+            BusError::Unmapped { address: 0x108 }
+        );
         assert_eq!(bus.read32(0x104).unwrap(), 0x5566_7788);
     }
 
@@ -1974,7 +2842,8 @@ mod tests {
         bus.write16(0x100, 0x4cd8).unwrap();
         bus.write16(0x102, 0x0003).unwrap();
         bus.write32(0x104, 0x1122_3344).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.a[0] = 0x0104;
         let err = cpu.step(&mut bus).unwrap_err();
         assert!(matches!(err, CpuError::DataAccess { read: true, .. }));
@@ -1985,7 +2854,9 @@ mod tests {
 
     #[test]
     fn movem_predecrement_base_register_stores_decremented_value() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.a[7] = 0x0300;
         bus.write16(0x100, 0x48e7).unwrap();
         bus.write16(0x102, 0x0001).unwrap();
@@ -1996,7 +2867,9 @@ mod tests {
 
     #[test]
     fn movem_postincrement_base_register_finishes_at_end_even_if_loaded() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.a[0] = 0x0200;
         bus.write32(0x200, 0xdead_beef).unwrap();
         bus.write32(0x204, 0x1122_3344).unwrap();
@@ -2009,11 +2882,18 @@ mod tests {
 
     #[test]
     fn movem_word_postincrement_sign_extends_registers() {
-        let mut bus = boot_bus(); let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.a[0] = 0x0200; bus.write16(0x200, 0x8001).unwrap(); bus.write16(0x202, 0x7fff).unwrap();
-        bus.write16(0x100, 0x4c98).unwrap(); bus.write16(0x102, 0x0101).unwrap();
+        let mut bus = boot_bus();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.a[0] = 0x0200;
+        bus.write16(0x200, 0x8001).unwrap();
+        bus.write16(0x202, 0x7fff).unwrap();
+        bus.write16(0x100, 0x4c98).unwrap();
+        bus.write16(0x102, 0x0101).unwrap();
         cpu.step(&mut bus).unwrap();
-        assert_eq!(cpu.d[0], 0xffff_8001); assert_eq!(cpu.a[0], 0x0204); assert_eq!(cpu.a[0], 0x0204);
+        assert_eq!(cpu.d[0], 0xffff_8001);
+        assert_eq!(cpu.a[0], 0x0204);
+        assert_eq!(cpu.a[0], 0x0204);
     }
 
     #[test]
@@ -2024,20 +2904,46 @@ mod tests {
                 let from_mem = 0x4c80 | size_bit | ea;
                 let (mode, reg) = ea_mode_reg(to_mem);
                 if !matches!(to_mem, 0x4880..=0x4887 | 0x48c0..=0x48c7) {
-                    let expected = if legal_movem_to_memory(mode, reg) { Legality::Legal } else { Legality::Illegal };
-                    assert_eq!(decode_info(to_mem).mnemonic, "MOVEM-RM", "opcode {to_mem:04x}");
-                    assert_eq!(decode_info(to_mem).legality, expected, "opcode {to_mem:04x}");
+                    let expected = if legal_movem_to_memory(mode, reg) {
+                        Legality::Legal
+                    } else {
+                        Legality::Illegal
+                    };
+                    assert_eq!(
+                        decode_info(to_mem).mnemonic,
+                        "MOVEM-RM",
+                        "opcode {to_mem:04x}"
+                    );
+                    assert_eq!(
+                        decode_info(to_mem).legality,
+                        expected,
+                        "opcode {to_mem:04x}"
+                    );
                 }
-                let expected = if legal_movem_from_memory(mode, reg) { Legality::Legal } else { Legality::Illegal };
-                assert_eq!(decode_info(from_mem).mnemonic, "MOVEM-MR", "opcode {from_mem:04x}");
-                assert_eq!(decode_info(from_mem).legality, expected, "opcode {from_mem:04x}");
+                let expected = if legal_movem_from_memory(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                };
+                assert_eq!(
+                    decode_info(from_mem).mnemonic,
+                    "MOVEM-MR",
+                    "opcode {from_mem:04x}"
+                );
+                assert_eq!(
+                    decode_info(from_mem).legality,
+                    expected,
+                    "opcode {from_mem:04x}"
+                );
             }
         }
     }
 
     #[test]
     fn system_control_metadata_covers_privileged_and_illegal_core() {
-        for opcode in [0x4e70u16, 0x4e71, 0x4e72, 0x4e73, 0x4e75, 0x4e76, 0x4e77, 0x4afc] {
+        for opcode in [
+            0x4e70u16, 0x4e71, 0x4e72, 0x4e73, 0x4e75, 0x4e76, 0x4e77, 0x4afc,
+        ] {
             let info = decode_info(opcode);
             assert_ne!(info.class, InstructionClass::Unknown);
             assert_eq!(info.legality, Legality::Legal);
@@ -2066,8 +2972,16 @@ mod tests {
             for ea in 0u16..64 {
                 let opcode = 0x41c0 | (dst << 9) | ea;
                 let (mode, reg) = ea_mode_reg(opcode);
-                let expected = if legal_control(mode, reg) { Legality::Legal } else { Legality::Illegal };
-                assert_eq!(decode_info(opcode).legality, expected, "opcode {opcode:04x}");
+                let expected = if legal_control(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                };
+                assert_eq!(
+                    decode_info(opcode).legality,
+                    expected,
+                    "opcode {opcode:04x}"
+                );
             }
         }
     }
@@ -2089,10 +3003,16 @@ mod tests {
         for base in [0x4000u16, 0x4200, 0x4400, 0x4600, 0x4800, 0x4ac0] {
             for ea in 0u16..64 {
                 let opcode = base | ea;
-                if opcode == 0x4afc { continue; }
+                if opcode == 0x4afc {
+                    continue;
+                }
                 let info = decode_info(opcode);
                 let (mode, reg) = ea_mode_reg(opcode);
-                let expected = if legal_data_alterable(mode, reg) { Legality::Legal } else { Legality::Illegal };
+                let expected = if legal_data_alterable(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                };
                 assert_eq!(info.legality, expected, "opcode {opcode:04x}");
             }
         }
@@ -2150,18 +3070,26 @@ mod tests {
                 let divs = 0x81c0 | (dn << 9) | ea;
                 let mulu = 0xc0c0 | (dn << 9) | ea;
                 let muls = 0xc1c0 | (dn << 9) | ea;
-                assert!(is_divu(divu)); assert!(is_divs(divs));
-                assert!(is_mulu(mulu)); assert!(is_muls(muls));
+                assert!(is_divu(divu));
+                assert!(is_divs(divs));
+                assert!(is_mulu(mulu));
+                assert!(is_muls(muls));
                 let (mode, reg) = ea_mode_reg(ea);
-                let expected = if legal_data_read(mode, reg) { Legality::Legal } else { Legality::Illegal };
+                let expected = if legal_data_read(mode, reg) {
+                    Legality::Legal
+                } else {
+                    Legality::Illegal
+                };
                 assert_eq!(decode_info(divu).legality, expected);
                 assert_eq!(decode_info(divs).legality, expected);
                 assert_eq!(decode_info(mulu).legality, expected);
                 assert_eq!(decode_info(muls).legality, expected);
             }
         }
-        assert!(!is_divu(0x8080)); assert!(!is_divs(0x8180));
-        assert!(!is_mulu(0xc080)); assert!(!is_muls(0xc180));
+        assert!(!is_divu(0x8080));
+        assert!(!is_divs(0x8180));
+        assert!(!is_mulu(0xc080));
+        assert!(!is_muls(0xc180));
     }
 
     #[test]
@@ -2185,8 +3113,10 @@ mod tests {
         bus.write16(0x100, 0xb149).unwrap(); // CMPM.W (A1)+,(A0)+
         bus.write16(0x200, 0x1234).unwrap();
         bus.write16(0x300, 0x1234).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.a[1] = 0x200; cpu.a[0] = 0x300;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.a[1] = 0x200;
+        cpu.a[0] = 0x300;
         cpu.step(&mut bus).unwrap();
         assert_eq!(cpu.a[1], 0x202);
         assert_eq!(cpu.a[0], 0x302);
@@ -2250,9 +3180,12 @@ mod tests {
         for opcode in [0xc141u16, 0xc149, 0xc189] {
             let mut bus = boot_bus();
             bus.write16(0x100, opcode).unwrap();
-            let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-            cpu.d[0] = 0x1111_1111; cpu.d[1] = 0x2222_2222;
-            cpu.a[0] = 0x3333_3333; cpu.a[1] = 0x4444_4444;
+            let mut cpu = Cpu::default();
+            cpu.reset(&mut bus).unwrap();
+            cpu.d[0] = 0x1111_1111;
+            cpu.d[1] = 0x2222_2222;
+            cpu.a[0] = 0x3333_3333;
+            cpu.a[1] = 0x4444_4444;
             let sr = cpu.sr;
             cpu.step(&mut bus).unwrap();
             assert_eq!(cpu.sr, sr);
@@ -2264,8 +3197,10 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x0188).unwrap(); // MOVEP.W D0,(d16,A0)
         bus.write16(0x102, 0x0010).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.a[0] = 0x0200; cpu.d[0] = 0x1234;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.a[0] = 0x0200;
+        cpu.d[0] = 0x1234;
         assert_eq!(decode_info(0x0188).mnemonic, "MOVEP");
         cpu.step(&mut bus).unwrap();
         assert_eq!(bus.read8(0x210).unwrap(), 0x12);
@@ -2277,8 +3212,12 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x0148).unwrap(); // MOVEP.L (d16,A0),D0
         bus.write16(0x102, 0).unwrap();
-        for (offset, value) in [(0,0x12),(2,0x34),(4,0x56),(6,0x78)] { bus.write8(0x200 + offset, value).unwrap(); }
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap(); cpu.a[0] = 0x200;
+        for (offset, value) in [(0, 0x12), (2, 0x34), (4, 0x56), (6, 0x78)] {
+            bus.write8(0x200 + offset, value).unwrap();
+        }
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.a[0] = 0x200;
         cpu.step(&mut bus).unwrap();
         assert_eq!(cpu.d[0], 0x1234_5678);
     }
@@ -2293,7 +3232,8 @@ mod tests {
 
             let mut bus = boot_bus();
             bus.write16(0x100, opcode).unwrap();
-            let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+            let mut cpu = Cpu::default();
+            cpu.reset(&mut bus).unwrap();
             cpu.d[0] = 7;
             cpu.d[dn as usize] = 3;
             assert!(cpu.step(&mut bus).is_ok());
@@ -2314,7 +3254,10 @@ mod tests {
             for ea in 0u16..64 {
                 let opcode = base | ea;
                 let (mode, reg) = ea_mode_reg(opcode);
-                assert_eq!(decode_info(opcode).legality == Legality::Legal, legal_control(mode, reg));
+                assert_eq!(
+                    decode_info(opcode).legality == Legality::Legal,
+                    legal_control(mode, reg)
+                );
             }
         }
     }
@@ -2324,7 +3267,8 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x003c).unwrap();
         bus.write16(0x102, 0x00ff).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.sr = 0x2720;
         cpu.step(&mut bus).unwrap();
         assert_eq!(cpu.sr & 0x00e0, 0x0020);
@@ -2335,8 +3279,14 @@ mod tests {
     fn control_and_memory_alterable_ea_policies_cover_all_encodings() {
         for ea in 0u16..64 {
             let (mode, reg) = ea_mode_reg(ea);
-            assert_eq!(legal_control(mode, reg), matches!(mode, 2 | 5 | 6) || (mode == 7 && reg <= 3));
-            assert_eq!(legal_memory_alterable(mode, reg), matches!(mode, 2..=6) || (mode == 7 && reg <= 1));
+            assert_eq!(
+                legal_control(mode, reg),
+                matches!(mode, 2 | 5 | 6) || (mode == 7 && reg <= 3)
+            );
+            assert_eq!(
+                legal_memory_alterable(mode, reg),
+                matches!(mode, 2..=6) || (mode == 7 && reg <= 1)
+            );
         }
     }
 
@@ -2346,7 +3296,8 @@ mod tests {
             let mut bus = boot_bus();
             bus.write32(4 * 4, 0x240).unwrap();
             bus.write16(0x100, opcode).unwrap();
-            let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+            let mut cpu = Cpu::default();
+            cpu.reset(&mut bus).unwrap();
             cpu.step(&mut bus).unwrap();
             assert_eq!(cpu.pc, 0x240);
         }
@@ -2370,7 +3321,13 @@ mod tests {
             for ea in 0u16..64 {
                 let opcode = 0x0800 | (operation << 6) | ea;
                 let (mode, reg) = ea_mode_reg(opcode);
-                let expected = if mode == 0 { true } else if operation == 0 { legal_data_read(mode, reg) } else { legal_data_alterable(mode, reg) };
+                let expected = if mode == 0 {
+                    true
+                } else if operation == 0 {
+                    legal_data_read(mode, reg)
+                } else {
+                    legal_data_alterable(mode, reg)
+                };
                 assert_eq!(decode_info(opcode).legality == Legality::Legal, expected);
             }
         }
@@ -2993,28 +3950,32 @@ mod tests {
         assert_eq!(cpu.pc, 0x280);
     }
 
-
     #[test]
     fn illegal_family_encoding_enters_vector_four_while_unimplemented_stays_host_error() {
         let mut bus = boot_bus();
         bus.write32(4 * 4, 0x240).unwrap();
         bus.write16(0x100, 0xc0c8).unwrap(); // MULU.W A0,D0: illegal EA
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.step(&mut bus).unwrap();
         assert_eq!(cpu.pc, 0x240);
 
         bus.write16(0x100, 0x4e74).unwrap(); // RTD: not a 68000 instruction implemented by this core
-        cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        assert!(matches!(cpu.step(&mut bus), Err(CpuError::UnimplementedOpcode { opcode: 0x4e74 })));
+        cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        assert!(matches!(
+            cpu.step(&mut bus),
+            Err(CpuError::UnimplementedOpcode { opcode: 0x4e74 })
+        ));
     }
-
 
     #[test]
     fn mul_div_and_chk_reject_address_register_direct_sources() {
         let mut bus = boot_bus();
         for opcode in [0xc0c8u16, 0x80c8, 0x4188] {
             bus.write16(0x100, opcode).unwrap();
-            let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+            let mut cpu = Cpu::default();
+            cpu.reset(&mut bus).unwrap();
             cpu.step(&mut bus).unwrap();
             assert_eq!(cpu.pc, bus.read32(4 * 4).unwrap());
         }
@@ -3026,22 +3987,24 @@ mod tests {
         bus.write16(0x100, 0x083a).unwrap(); // BTST #0,(d16,PC)
         bus.write16(0x102, 0).unwrap();
         bus.write16(0x104, 0).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         assert!(cpu.step(&mut bus).is_ok());
 
         bus.write16(0x100, 0x08fa).unwrap(); // BSET #0,(d16,PC): not alterable
         bus.write16(0x102, 0).unwrap();
-        cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.step(&mut bus).unwrap();
         assert_eq!(cpu.pc, bus.read32(4 * 4).unwrap());
     }
-
 
     #[test]
     fn divs_min_by_minus_one_reports_overflow_without_panicking() {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x81c1).unwrap(); // DIVS.W D1,D0
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
         cpu.d[0] = 0x8000_0000;
         cpu.d[1] = 0x0000_ffff;
         cpu.sr = CCR_X;
@@ -3052,18 +4015,23 @@ mod tests {
         assert_eq!(cpu.sr & CCR_C, 0);
     }
 
-
     #[test]
     fn neg_and_not_update_flags_and_preserve_operand_width() {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x4400).unwrap(); // NEG.B D0
         bus.write16(0x102, 0x4641).unwrap(); // NOT.W D1
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.d[0] = 0x1234_0001; cpu.d[1] = 0xabcd_00ff; cpu.sr = CCR_X;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.d[0] = 0x1234_0001;
+        cpu.d[1] = 0xabcd_00ff;
+        cpu.sr = CCR_X;
         cpu.step(&mut bus).unwrap();
-        assert_eq!(cpu.d[0], 0x1234_00ff); assert_ne!(cpu.sr & (CCR_X | CCR_C | CCR_N), 0);
+        assert_eq!(cpu.d[0], 0x1234_00ff);
+        assert_ne!(cpu.sr & (CCR_X | CCR_C | CCR_N), 0);
         cpu.step(&mut bus).unwrap();
-        assert_eq!(cpu.d[1], 0xabcd_ff00); assert_ne!(cpu.sr & CCR_N, 0); assert_eq!(cpu.sr & (CCR_V | CCR_C), 0);
+        assert_eq!(cpu.d[1], 0xabcd_ff00);
+        assert_ne!(cpu.sr & CCR_N, 0);
+        assert_eq!(cpu.sr & (CCR_V | CCR_C), 0);
     }
 
     #[test]
@@ -3071,12 +4039,18 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x4000).unwrap(); // NEGX.B D0
         bus.write16(0x102, 0x4001).unwrap(); // NEGX.B D1
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.d[0] = 0; cpu.d[1] = 1; cpu.sr = CCR_Z;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.d[0] = 0;
+        cpu.d[1] = 1;
+        cpu.sr = CCR_Z;
         cpu.step(&mut bus).unwrap();
-        assert_eq!(cpu.d[0] & 0xff, 0); assert_ne!(cpu.sr & CCR_Z, 0);
+        assert_eq!(cpu.d[0] & 0xff, 0);
+        assert_ne!(cpu.sr & CCR_Z, 0);
         cpu.step(&mut bus).unwrap();
-        assert_eq!(cpu.d[1] & 0xff, 0xff); assert_eq!(cpu.sr & CCR_Z, 0); assert_ne!(cpu.sr & (CCR_X | CCR_C), 0);
+        assert_eq!(cpu.d[1] & 0xff, 0xff);
+        assert_eq!(cpu.sr & CCR_Z, 0);
+        assert_ne!(cpu.sr & (CCR_X | CCR_C), 0);
     }
 
     #[test]
@@ -3084,23 +4058,32 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x4ad8).unwrap(); // TAS (A0)+
         bus.write8(0x500, 0).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap(); cpu.a[0] = 0x500; cpu.sr = CCR_X | CCR_C;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.a[0] = 0x500;
+        cpu.sr = CCR_X | CCR_C;
         cpu.step(&mut bus).unwrap();
-        assert_eq!(bus.read8(0x500).unwrap(), 0x80); assert_eq!(cpu.a[0], 0x501);
-        assert_ne!(cpu.sr & CCR_Z, 0); assert_ne!(cpu.sr & CCR_X, 0); assert_eq!(cpu.sr & (CCR_V | CCR_C), 0);
+        assert_eq!(bus.read8(0x500).unwrap(), 0x80);
+        assert_eq!(cpu.a[0], 0x501);
+        assert_ne!(cpu.sr & CCR_Z, 0);
+        assert_ne!(cpu.sr & CCR_X, 0);
+        assert_eq!(cpu.sr & (CCR_V | CCR_C), 0);
     }
-
 
     #[test]
     fn addq_subq_handle_quick_eight_and_flags() {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x5000).unwrap(); // ADDQ.B #8,D0
         bus.write16(0x102, 0x5300).unwrap(); // SUBQ.B #1,D0
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap(); cpu.d[0] = 0x78;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.d[0] = 0x78;
         cpu.step(&mut bus).unwrap();
-        assert_eq!(cpu.d[0] & 0xff, 0x80); assert_ne!(cpu.sr & CCR_V, 0);
+        assert_eq!(cpu.d[0] & 0xff, 0x80);
+        assert_ne!(cpu.sr & CCR_V, 0);
         cpu.step(&mut bus).unwrap();
-        assert_eq!(cpu.d[0] & 0xff, 0x7f); assert_ne!(cpu.sr & CCR_V, 0);
+        assert_eq!(cpu.d[0] & 0xff, 0x7f);
+        assert_ne!(cpu.sr & CCR_V, 0);
     }
 
     #[test]
@@ -3108,11 +4091,17 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x5248).unwrap(); // ADDQ.W #1,A0
         bus.write16(0x102, 0x5188).unwrap(); // SUBQ.L #8,A0
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap();
-        cpu.a[0] = 0xffff_ffff; cpu.sr = CCR_X | CCR_N | CCR_Z | CCR_V | CCR_C;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.a[0] = 0xffff_ffff;
+        cpu.sr = CCR_X | CCR_N | CCR_Z | CCR_V | CCR_C;
         let ccr = cpu.sr & 0x1f;
-        cpu.step(&mut bus).unwrap(); assert_eq!(cpu.a[0], 0); assert_eq!(cpu.sr & 0x1f, ccr);
-        cpu.step(&mut bus).unwrap(); assert_eq!(cpu.a[0], 0xffff_fff8); assert_eq!(cpu.sr & 0x1f, ccr);
+        cpu.step(&mut bus).unwrap();
+        assert_eq!(cpu.a[0], 0);
+        assert_eq!(cpu.sr & 0x1f, ccr);
+        cpu.step(&mut bus).unwrap();
+        assert_eq!(cpu.a[0], 0xffff_fff8);
+        assert_eq!(cpu.sr & 0x1f, ccr);
     }
 
     #[test]
@@ -3120,12 +4109,15 @@ mod tests {
         let mut bus = boot_bus();
         bus.write16(0x100, 0x5258).unwrap(); // ADDQ.W #1,(A0)+
         bus.write16(0x500, 0xffff).unwrap();
-        let mut cpu = Cpu::default(); cpu.reset(&mut bus).unwrap(); cpu.a[0] = 0x500;
+        let mut cpu = Cpu::default();
+        cpu.reset(&mut bus).unwrap();
+        cpu.a[0] = 0x500;
         cpu.step(&mut bus).unwrap();
-        assert_eq!(bus.read16(0x500).unwrap(), 0); assert_eq!(cpu.a[0], 0x502);
-        assert_ne!(cpu.sr & CCR_Z, 0); assert_ne!(cpu.sr & (CCR_X | CCR_C), 0);
+        assert_eq!(bus.read16(0x500).unwrap(), 0);
+        assert_eq!(cpu.a[0], 0x502);
+        assert_ne!(cpu.sr & CCR_Z, 0);
+        assert_ne!(cpu.sr & (CCR_X | CCR_C), 0);
     }
-
 
     #[test]
     fn memory_shifts_are_word_sized_single_bit_operations() {
@@ -3175,7 +4167,6 @@ mod tests {
         assert_ne!(cpu.sr & CCR_X, 0);
         assert_ne!(cpu.sr & CCR_C, 0);
     }
-
 
     #[test]
     fn register_shifts_cover_arithmetic_logical_and_rotate() {
@@ -3230,7 +4221,6 @@ mod tests {
         assert_ne!(cpu.sr & CCR_C, 0);
         assert_eq!(cpu.sr & CCR_V, 0);
     }
-
 
     #[test]
     fn dynamic_bit_ops_use_modulo_32_on_data_registers_and_only_change_z() {
@@ -3287,7 +4277,6 @@ mod tests {
         assert_eq!(bus.read8(0x500).unwrap(), 0x5a);
         assert_ne!(cpu.sr & CCR_Z, 0);
     }
-
 
     #[test]
     fn move_sr_ccr_roundtrips_condition_codes_without_touching_upper_sr() {
@@ -3350,7 +4339,6 @@ mod tests {
         assert_eq!(cpu.a[7], sp + 6);
     }
 
-
     #[test]
     fn unimplemented_opcode_is_host_error_not_guest_illegal() {
         let mut bus = boot_bus();
@@ -3358,7 +4346,10 @@ mod tests {
         bus.write16(0x100, 0x4e74).unwrap(); // RTD: 68010+, not implemented by this 68000 core
         let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
-        assert_eq!(cpu.step(&mut bus), Err(CpuError::UnimplementedOpcode { opcode: 0x4e74 }));
+        assert_eq!(
+            cpu.step(&mut bus),
+            Err(CpuError::UnimplementedOpcode { opcode: 0x4e74 })
+        );
         assert_eq!(cpu.pc, 0x102);
     }
 
@@ -3546,7 +4537,6 @@ mod tests {
         assert_ne!(cpu.sr & CCR_X, 0);
     }
 
-
     #[test]
     fn exg_supports_data_address_and_mixed_forms_without_changing_ccr() {
         let mut bus = boot_bus();
@@ -3605,7 +4595,6 @@ mod tests {
         assert_eq!(cpu.d[0], 0xffff_fffa);
         assert_ne!(cpu.sr & CCR_N, 0);
     }
-
 
     #[test]
     fn divu_packs_remainder_and_quotient_and_preserves_x() {
@@ -3667,7 +4656,6 @@ mod tests {
         assert_eq!(cpu.d[0], before);
         assert_eq!(bus.read32(cpu.a[7] + 2).unwrap(), 0x100);
     }
-
 
     #[test]
     fn abcd_uses_decimal_carry_extend_and_sticky_zero() {
@@ -3738,12 +4726,9 @@ mod tests {
         assert_eq!(bus.read8(0x4ff).unwrap(), 0x02);
     }
 
-
     #[test]
     fn overlapping_alu_encodings_do_not_execute_as_generic_operations() {
-        for opcode in [
-
-        ] {
+        for opcode in [] {
             let mut bus = boot_bus();
             bus.write16(0x100, opcode).unwrap();
             let mut cpu = Cpu::default();
@@ -3772,27 +4757,32 @@ mod tests {
     fn reset_vectors_use_overlay_then_execute_from_high_rom() {
         use amilea_bus::{AddressSpace, OverlayBus, RamBus, Rom};
 
-        let mut high_rom=vec![0u8;16];
+        let mut high_rom = vec![0u8; 16];
         high_rom[8..10].copy_from_slice(&0x4e71u16.to_be_bytes());
 
-        let mut base=AddressSpace::new();
-        base.map(0x000000,0x080000,RamBus::new(0x080000)).unwrap();
-        base.map(0xf80000,high_rom.len() as u32,Rom::new(0xf80000,high_rom)).unwrap();
+        let mut base = AddressSpace::new();
+        base.map(0x000000, 0x080000, RamBus::new(0x080000)).unwrap();
+        base.map(
+            0xf80000,
+            high_rom.len() as u32,
+            Rom::new(0xf80000, high_rom),
+        )
+        .unwrap();
 
-        let mut vectors=vec![0u8;8];
+        let mut vectors = vec![0u8; 8];
         vectors[0..4].copy_from_slice(&0x0008_0000u32.to_be_bytes());
         vectors[4..8].copy_from_slice(&0x00f8_0008u32.to_be_bytes());
-        let mut bus=OverlayBus::new(base,Rom::new(0,vectors),8);
+        let mut bus = OverlayBus::new(base, Rom::new(0, vectors), 8);
 
-        let mut cpu=Cpu::default();
+        let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
-        assert_eq!(cpu.ssp,0x0008_0000);
-        assert_eq!(cpu.a[7],0x0008_0000);
-        assert_eq!(cpu.pc,0x00f8_0008);
+        assert_eq!(cpu.ssp, 0x0008_0000);
+        assert_eq!(cpu.a[7], 0x0008_0000);
+        assert_eq!(cpu.pc, 0x00f8_0008);
 
         bus.set_overlay(false);
-        assert_eq!(cpu.step(&mut bus).unwrap(),4);
-        assert_eq!(cpu.pc,0x00f8_000a);
+        assert_eq!(cpu.step(&mut bus).unwrap(), 4);
+        assert_eq!(cpu.pc, 0x00f8_000a);
     }
 
     #[test]
@@ -3800,23 +4790,25 @@ mod tests {
         use amilea_bus::{AddressSpace, BusSignal, OverlayBus, RamBus, Rom};
         use amilea_cia::{CiaA, CIA_A_DDRA, CIA_A_PRA};
 
-        let signal=BusSignal::new(true);
-        let mut program=vec![0u8;32];
+        let signal = BusSignal::new(true);
+        let mut program = vec![0u8; 32];
         // MOVE.B #$01,$00BFE201 ; DDRA bit 0 output
-        program[8..14].copy_from_slice(&[0x13,0xfc,0x00,0x01,0xbf,0xe2]);
-        program[14..16].copy_from_slice(&[0x01,0x00]);
+        program[8..14].copy_from_slice(&[0x13, 0xfc, 0x00, 0x01, 0xbf, 0xe2]);
+        program[14..16].copy_from_slice(&[0x01, 0x00]);
         // MOVE.B #$00,$00BFE001 ; OVL low
-        program[16..22].copy_from_slice(&[0x13,0xfc,0x00,0x00,0xbf,0xe0]);
-        program[22..24].copy_from_slice(&[0x01,0x00]);
+        program[16..22].copy_from_slice(&[0x13, 0xfc, 0x00, 0x00, 0xbf, 0xe0]);
+        program[22..24].copy_from_slice(&[0x01, 0x00]);
 
-        let mut base=AddressSpace::new();
-        base.map(0x000000,0x080000,RamBus::new(0x080000)).unwrap();
-        base.map(0xbfe000,0x300,CiaA::with_overlay_signal(signal.clone())).unwrap();
-        base.map(0xf80000,program.len() as u32,Rom::new(0xf80000,program)).unwrap();
+        let mut base = AddressSpace::new();
+        base.map(0x000000, 0x080000, RamBus::new(0x080000)).unwrap();
+        base.map(0xbfe000, 0x300, CiaA::with_overlay_signal(signal.clone()))
+            .unwrap();
+        base.map(0xf80000, program.len() as u32, Rom::new(0xf80000, program))
+            .unwrap();
 
-        let vectors=Rom::new(0,vec![0,0x08,0,0,0,0xf8,0,0x08]);
-        let mut bus=OverlayBus::with_signal(base,vectors,8,signal.clone());
-        let mut cpu=Cpu::default();
+        let vectors = Rom::new(0, vec![0, 0x08, 0, 0, 0, 0xf8, 0, 0x08]);
+        let mut bus = OverlayBus::with_signal(base, vectors, 8, signal.clone());
+        let mut cpu = Cpu::default();
         cpu.reset(&mut bus).unwrap();
         assert!(signal.get());
 
@@ -3826,5 +4818,4 @@ mod tests {
         assert!(!signal.get());
         assert!(!bus.overlay_enabled());
     }
-
 }

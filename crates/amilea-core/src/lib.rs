@@ -8,10 +8,21 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CpuModel { M68000, M68010, M68020, M68030, M68040, M68060 }
+pub enum CpuModel {
+    M68000,
+    M68010,
+    M68020,
+    M68030,
+    M68040,
+    M68060,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Chipset { Ocs, Ecs, Aga }
+pub enum Chipset {
+    Ocs,
+    Ecs,
+    Aga,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VideoStandard {
