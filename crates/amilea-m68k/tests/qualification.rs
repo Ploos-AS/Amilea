@@ -133,14 +133,7 @@ fn synthetic_memory_mismatch_reports_address_and_values() {
     let mut expected = RegisterState::capture(&cpu, 0xffff);
     expected.pc = 2;
     assert_eq!(
-        compare_memory(
-            &mut cpu,
-            0x3080,
-            expected,
-            0xffff,
-            &[],
-            &[(0x101, 0x35)],
-        ),
+        compare_memory(&mut cpu, 0x3080, expected, 0xffff, &[], &[(0x101, 0x35)],),
         Outcome::MemoryMismatch {
             address: 0x101,
             expected: 0x35,
