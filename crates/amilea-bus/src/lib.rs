@@ -260,7 +260,10 @@ impl BusSchedule {
     }
 
     pub fn available_to(&self, master: BusMaster, cycle: u64) -> bool {
-        matches!(self.slot(cycle), BusSlot::Free | BusSlot::Reserved(m) if m == master)
+        match self.slot(cycle) {
+            BusSlot::Free => true,
+            BusSlot::Reserved(m) => m == master,
+        }
     }
 
     pub fn grant(
@@ -1034,8 +1037,9 @@ mod tests {
         bus.write32(2, 0x1234_abcd).unwrap();
         let mut events = Vec::new();
         {
+            let mut observer = |e| events.push(e);
             let mut observed =
-                ObservedBus::new(&mut bus, &mut |e| events.push(e), BusMaster::Cpu, 7);
+                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 7);
             observed.set_purpose(BusPurpose::Data);
             assert_eq!(observed.read32(2).unwrap(), 0x1234_abcd);
         }
@@ -1059,8 +1063,9 @@ mod tests {
         let mut bus = RamBus::new(16);
         let mut events = Vec::new();
         {
+            let mut observer = |e| events.push(e);
             let mut observed =
-                ObservedBus::new(&mut bus, &mut |e| events.push(e), BusMaster::Cpu, 9);
+                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 9);
             observed.set_purpose(BusPurpose::Data);
             assert_eq!(
                 observed.read16(1),
@@ -1080,8 +1085,9 @@ mod tests {
         bus.write16(4, 0xabcd).unwrap();
         let mut events = Vec::new();
         {
+            let mut observer = |e| events.push(e);
             let mut observed =
-                ObservedBus::new(&mut bus, &mut |e| events.push(e), BusMaster::Cpu, 100);
+                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 100);
             observed.set_cycle_step(4);
             observed.set_purpose(BusPurpose::InstructionFetch);
             assert_eq!(observed.read16(4).unwrap(), 0xabcd);
@@ -1099,8 +1105,9 @@ mod tests {
         let mut bus = RamBus::new(16);
         let mut events = Vec::new();
         {
+            let mut observer = |e| events.push(e);
             let mut observed =
-                ObservedBus::new(&mut bus, &mut |e| events.push(e), BusMaster::Cpu, 40);
+                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 40);
             observed.set_timing(BusTiming::Width {
                 byte: 1,
                 word: 2,
@@ -1122,14 +1129,16 @@ mod tests {
         let mut bus = RamBus::new(16);
         let mut events = Vec::new();
         {
+            let mut observer = |e| events.push(e);
             let mut cpu =
-                ObservedBus::with_clock(&mut bus, &mut |e| events.push(e), BusMaster::Cpu, &clock);
+                ObservedBus::with_clock(&mut bus, &mut observer, BusMaster::Cpu, &clock);
             cpu.read16(0).unwrap();
         }
         {
+            let mut observer = |e| events.push(e);
             let mut copper = ObservedBus::with_clock(
                 &mut bus,
-                &mut |e| events.push(e),
+                &mut observer,
                 BusMaster::Copper,
                 &clock,
             );
@@ -1382,10 +1391,10 @@ mod tests {
         let mut builder = PalOcsScheduleBuilder::new();
         builder.reserve(3, BusMaster::Refresh).unwrap();
         builder.reserve_range(10, 13, BusMaster::Disk).unwrap();
-        assert_eq!(
+        assert!(matches!(
             builder.reserve(12, BusMaster::Copper),
             Err(ScheduleBuildError::Overlap { slot: 12 })
-        );
+        ));
         let schedule = builder.build();
         assert_eq!(schedule.owner(3), Some(BusMaster::Refresh));
         assert_eq!(schedule.classified_slot(11).class, SlotClass::Disk);
@@ -1395,18 +1404,18 @@ mod tests {
     #[test]
     fn pal_ocs_builder_rejects_invalid_or_out_of_range_reservations() {
         let mut builder = PalOcsScheduleBuilder::new();
-        assert_eq!(
+        assert!(matches!(
             builder.reserve(227, BusMaster::Cpu),
             Err(ScheduleBuildError::OutOfRange { slot: 227 })
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             builder.reserve_range(20, 19, BusMaster::Disk),
             Err(ScheduleBuildError::InvalidRange { start: 20, end: 19 })
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             builder.reserve_range(225, 227, BusMaster::Disk),
             Err(ScheduleBuildError::OutOfRange { slot: 227 })
-        );
+        ));
     }
 
     #[test]
@@ -1421,8 +1430,9 @@ mod tests {
         let mut bus = RamBus::new(16);
         let mut events = Vec::new();
         {
+            let mut observer = |e| events.push(e);
             let mut cpu =
-                ObservedBus::with_clock(&mut bus, &mut |e| events.push(e), BusMaster::Cpu, &clock);
+                ObservedBus::with_clock(&mut bus, &mut observer, BusMaster::Cpu, &clock);
             cpu.set_schedule(&schedule);
             cpu.read16(0).unwrap();
             cpu.read16(2).unwrap();
@@ -1437,8 +1447,9 @@ mod tests {
         let mut bus = RamBus::new(4);
         let mut events = Vec::new();
         {
+            let mut observer = |e| events.push(e);
             let mut observed =
-                ObservedBus::new(&mut bus, &mut |e| events.push(e), BusMaster::Blitter, 91);
+                ObservedBus::new(&mut bus, &mut observer, BusMaster::Blitter, 91);
             assert_eq!(
                 observed.write32(4, 0xdead_beef),
                 Err(BusError::Unmapped { address: 4 })
