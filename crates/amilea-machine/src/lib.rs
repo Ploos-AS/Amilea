@@ -4,8 +4,8 @@
 //! It is intentionally small while chipset devices are still being added.
 
 use amilea_bus::{
-    AddressSpace, BusClock, BusEvent, BusMaster, BusSignal, ObservedBus, OverlayBus, RamBus,
-    RasterGeometry, RasterPosition, Rom,
+    AddressSpace, BusAccess, BusClock, BusEvent, BusMaster, BusSignal, ObservedBus, OverlayBus,
+    RamBus, RasterGeometry, RasterPosition, Rom,
 };
 use amilea_chipset::{
     CustomChipHandle, CustomChips, InterruptSource, CUSTOM_BASE, CUSTOM_SIZE, INTREQ,
@@ -360,7 +360,6 @@ impl AmigaMachine {
         }
         let cycle = self.clock.cycle();
         let pc = self.cpu.pc;
-        let raster = self.raster_position(cycle);
         for breakpoint in &self.breakpoints {
             if self.skip_breakpoint_once.as_ref() == Some(breakpoint) {
                 continue;
@@ -906,6 +905,7 @@ impl AmigaMachine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use amilea_chipset::DMACON;
 
     #[test]
     fn instruction_record_links_pc_opcode_cycles_and_bus_events() {
