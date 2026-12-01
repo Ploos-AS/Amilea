@@ -123,5 +123,10 @@ fn status(status: ImportStatus) -> &'static str {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write;
+    let mut result = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        write!(&mut result, "{b:02x}").expect("writing to String cannot fail");
+    }
+    result
 }
