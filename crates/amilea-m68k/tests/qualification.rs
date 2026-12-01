@@ -1,6 +1,27 @@
-use amilea_bus::{Bus, RamBus};
+use amilea_bus::{Bus, BusError};
 use amilea_m68k::{Cpu, CpuError};
 use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct FixtureBus {
+    bytes: BTreeMap<u32, u8>,
+}
+
+impl Bus for FixtureBus {
+    fn read8(&mut self, address: u32) -> Result<u8, BusError> {
+        Ok(self
+            .bytes
+            .get(&(address & 0x00ff_ffff))
+            .copied()
+            .unwrap_or(0))
+    }
+
+    fn write8(&mut self, address: u32, value: u8) -> Result<(), BusError> {
+        self.bytes.insert(address & 0x00ff_ffff, value);
+        Ok(())
+    }
+}
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +71,7 @@ fn compare_memory(
     initial_memory: &[(u32, u8)],
     expected_memory: &[(u32, u8)],
 ) -> Outcome {
-    let mut bus = RamBus::new(0x10000);
+    let mut bus = FixtureBus::default();
     for &(address, value) in initial_memory {
         bus.write8(address, value).unwrap();
     }
@@ -162,13 +183,13 @@ fn run_fixture(json: &str) -> Result<(String, Outcome), String> {
     if fixture.version != 1 {
         return Err(format!("unsupported fixture version {}", fixture.version));
     }
-    if fixture.initial.pc > 0xfffe
+    if fixture.initial.pc > 0x00ff_fffe
         || fixture.initial.pc & 1 != 0
         || fixture
             .initial_memory
             .iter()
             .chain(&fixture.expected_memory)
-            .any(|&(address, _)| address > 0xffff)
+            .any(|&(address, _)| address > 0x00ff_ffff)
     {
         return Err("fixture exceeds supported test memory or PC alignment".into());
     }
@@ -218,6 +239,25 @@ fn json_fixture_rejects_unknown_version() {
 
 #[test]
 fn json_fixture_rejects_invalid_memory_address() {
-    let json = JSON_MOVEQ.replace("\"initial_memory\": []", "\"initial_memory\": [[65536, 0]]");
+    let json = JSON_MOVEQ.replace(
+        "\"initial_memory\": []",
+        "\"initial_memory\": [[16777216, 0]]",
+    );
     assert!(run_fixture(&json).is_err());
+}
+
+#[test]
+fn sparse_memory_covers_high_addresses_and_bus_aliases() {
+    let mut bus = FixtureBus::default();
+    bus.write8(0x00ff_ffff, 0x42).unwrap();
+    assert_eq!(bus.read8(0x01ff_ffff).unwrap(), 0x42);
+    assert_eq!(bus.read8(0x0080_0000).unwrap(), 0);
+}
+
+#[test]
+fn json_fixture_executes_at_high_address() {
+    let json = JSON_MOVEQ
+        .replace("\"pc\":0", "\"pc\":16777212")
+        .replace("\"pc\":2", "\"pc\":16777214");
+    assert_eq!(run_fixture(&json).unwrap().1, Outcome::Pass);
 }
