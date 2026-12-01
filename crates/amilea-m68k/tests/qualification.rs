@@ -218,9 +218,6 @@ fn json_fixture_rejects_unknown_version() {
 
 #[test]
 fn json_fixture_rejects_invalid_memory_address() {
-    let json = JSON_MOVEQ.replace(
-        "\"initial_memory\": []",
-        "\"initial_memory\": [[65536, 0]]",
-    );
+    let json = JSON_MOVEQ.replace("\"initial_memory\": []", "\"initial_memory\": [[65536, 0]]");
     assert!(run_fixture(&json).is_err());
 }
