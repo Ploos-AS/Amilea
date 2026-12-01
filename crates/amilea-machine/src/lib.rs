@@ -317,9 +317,6 @@ impl AmigaMachine {
             DebugStopReason::ProgramCounter { address } => {
                 Some(Breakpoint::ProgramCounter(address))
             }
-            DebugStopReason::Raster { frame, line, slot } => {
-                Some(Breakpoint::Raster { frame, line, slot })
-            }
             _ => None,
         });
         self.debug_stop = None;
@@ -399,6 +396,8 @@ impl AmigaMachine {
             };
             if let Some(reason) = reason {
                 self.debug_stop = Some(DebugStop { cycle, pc, reason });
+                self.last_breakpoint_cycle = cycle;
+                self.skip_breakpoint_once = None;
                 return;
             }
         }
