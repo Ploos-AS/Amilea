@@ -1038,8 +1038,7 @@ mod tests {
         let mut events = Vec::new();
         {
             let mut observer = |e| events.push(e);
-            let mut observed =
-                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 7);
+            let mut observed = ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 7);
             observed.set_purpose(BusPurpose::Data);
             assert_eq!(observed.read32(2).unwrap(), 0x1234_abcd);
         }
@@ -1064,8 +1063,7 @@ mod tests {
         let mut events = Vec::new();
         {
             let mut observer = |e| events.push(e);
-            let mut observed =
-                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 9);
+            let mut observed = ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 9);
             observed.set_purpose(BusPurpose::Data);
             assert_eq!(
                 observed.read16(1),
@@ -1086,8 +1084,7 @@ mod tests {
         let mut events = Vec::new();
         {
             let mut observer = |e| events.push(e);
-            let mut observed =
-                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 100);
+            let mut observed = ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 100);
             observed.set_cycle_step(4);
             observed.set_purpose(BusPurpose::InstructionFetch);
             assert_eq!(observed.read16(4).unwrap(), 0xabcd);
@@ -1106,8 +1103,7 @@ mod tests {
         let mut events = Vec::new();
         {
             let mut observer = |e| events.push(e);
-            let mut observed =
-                ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 40);
+            let mut observed = ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 40);
             observed.set_timing(BusTiming::Width {
                 byte: 1,
                 word: 2,
@@ -1130,18 +1126,13 @@ mod tests {
         let mut events = Vec::new();
         {
             let mut observer = |e| events.push(e);
-            let mut cpu =
-                ObservedBus::with_clock(&mut bus, &mut observer, BusMaster::Cpu, &clock);
+            let mut cpu = ObservedBus::with_clock(&mut bus, &mut observer, BusMaster::Cpu, &clock);
             cpu.read16(0).unwrap();
         }
         {
             let mut observer = |e| events.push(e);
-            let mut copper = ObservedBus::with_clock(
-                &mut bus,
-                &mut observer,
-                BusMaster::Copper,
-                &clock,
-            );
+            let mut copper =
+                ObservedBus::with_clock(&mut bus, &mut observer, BusMaster::Copper, &clock);
             copper.read16(2).unwrap();
         }
         assert_eq!(events[0].cycle, 200);
@@ -1431,8 +1422,7 @@ mod tests {
         let mut events = Vec::new();
         {
             let mut observer = |e| events.push(e);
-            let mut cpu =
-                ObservedBus::with_clock(&mut bus, &mut observer, BusMaster::Cpu, &clock);
+            let mut cpu = ObservedBus::with_clock(&mut bus, &mut observer, BusMaster::Cpu, &clock);
             cpu.set_schedule(&schedule);
             cpu.read16(0).unwrap();
             cpu.read16(2).unwrap();
@@ -1448,8 +1438,7 @@ mod tests {
         let mut events = Vec::new();
         {
             let mut observer = |e| events.push(e);
-            let mut observed =
-                ObservedBus::new(&mut bus, &mut observer, BusMaster::Blitter, 91);
+            let mut observed = ObservedBus::new(&mut bus, &mut observer, BusMaster::Blitter, 91);
             assert_eq!(
                 observed.write32(4, 0xdead_beef),
                 Err(BusError::Unmapped { address: 4 })
