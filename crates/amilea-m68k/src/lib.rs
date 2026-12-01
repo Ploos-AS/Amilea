@@ -319,7 +319,6 @@ pub fn decode_info(opcode: u16) -> DecodeInfo {
                 },
             )
         }
-        "ABCD" | "SBCD" | "ADDX" | "SUBX" | "CMPM" => (EaPolicy::FamilySpecific, Legality::Legal),
         "SHIFT/ROTATE" | "QUICK/COND" | "MOVE" | "ALU" => {
             (EaPolicy::FamilySpecific, Legality::FamilySpecific)
         }
@@ -1507,7 +1506,7 @@ impl Cpu {
         let result = if subtract {
             self.alu_sub(size, dst, quick, true)
         } else {
-            self.alu_add(size, dst, quick, true)
+            self.alu_add(size, dst, quick)
         };
         self.write_rmw(bus, size, target, result)?;
         Ok(if mode == 0 {
@@ -1583,12 +1582,10 @@ impl Cpu {
         let count_field = ((opcode >> 9) & 7) as usize;
         let count = if use_register_count {
             self.d[count_field] & 63
+        } else if count_field == 0 {
+            8
         } else {
-            if count_field == 0 {
-                8
-            } else {
-                count_field as u32
-            }
+            count_field as u32
         };
         let kind = ((opcode >> 3) & 3) as u8; // 0 AS, 1 LS, 2 ROX, 3 RO
         let mask = size.mask();
@@ -1644,18 +1641,14 @@ impl Cpu {
                     } else {
                         self.sr &= !CCR_X;
                     }
+                } else if last {
+                    self.sr |= CCR_X;
                 } else {
-                    if last {
-                        self.sr |= CCR_X;
-                    } else {
-                        self.sr &= !CCR_X;
-                    }
+                    self.sr &= !CCR_X;
                 }
             }
-        } else if kind == 2 {
-            if x {
-                self.sr |= CCR_C;
-            }
+        } else if kind == 2 && x {
+            self.sr |= CCR_C;
         }
         Ok(6 + 2 * count)
     }
@@ -2386,12 +2379,8 @@ mod tests {
         let mut cpu_events = Vec::new();
         let mut bus_events = Vec::new();
         {
-            let mut observed_bus = ObservedBus::new(
-                &mut bus,
-                &mut |event| bus_events.push(event),
-                BusMaster::Cpu,
-                24,
-            );
+            let mut observer = |event| bus_events.push(event);
+            let mut observed_bus = ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 24);
             assert_eq!(
                 cpu.step_observed(&mut observed_bus, &mut |event| cpu_events.push(event)),
                 Ok(50)
@@ -2519,12 +2508,8 @@ mod tests {
         let mut cpu_events = Vec::new();
         let mut bus_events = Vec::new();
         {
-            let mut observed_bus = ObservedBus::new(
-                &mut bus,
-                &mut |event| bus_events.push(event),
-                BusMaster::Cpu,
-                20,
-            );
+            let mut observer = |event| bus_events.push(event);
+            let mut observed_bus = ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 20);
             cpu.step_observed(&mut observed_bus, &mut |event| cpu_events.push(event))
                 .unwrap();
         }
@@ -2575,12 +2560,8 @@ mod tests {
         let mut cpu_events = Vec::new();
         let mut bus_events = Vec::new();
         {
-            let mut observed_bus = ObservedBus::new(
-                &mut bus,
-                &mut |event| bus_events.push(event),
-                BusMaster::Cpu,
-                12,
-            );
+            let mut observer = |event| bus_events.push(event);
+            let mut observed_bus = ObservedBus::new(&mut bus, &mut observer, BusMaster::Cpu, 12);
             assert_eq!(
                 cpu.step_observed(&mut observed_bus, &mut |event| cpu_events.push(event)),
                 Ok(4)
@@ -4788,7 +4769,7 @@ mod tests {
     #[test]
     fn cpu_writes_cia_a_and_disables_rom_overlay() {
         use amilea_bus::{AddressSpace, BusSignal, OverlayBus, RamBus, Rom};
-        use amilea_cia::{CiaA, CIA_A_DDRA, CIA_A_PRA};
+        use amilea_cia::CiaA;
 
         let signal = BusSignal::new(true);
         let mut program = vec![0u8; 32];
