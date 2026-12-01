@@ -113,13 +113,13 @@ fn is_abcd(opcode: u16) -> bool {
     opcode & 0xf1f0 == 0xc100
 }
 fn is_subx(opcode: u16) -> bool {
-    opcode & 0xf130 == 0x9100
+    opcode & 0xf130 == 0x9100 && opcode & 0x00c0 != 0x00c0
 }
 fn is_addx(opcode: u16) -> bool {
-    opcode & 0xf130 == 0xd100
+    opcode & 0xf130 == 0xd100 && opcode & 0x00c0 != 0x00c0
 }
 fn is_cmpm(opcode: u16) -> bool {
-    opcode & 0xf138 == 0xb108
+    opcode & 0xf138 == 0xb108 && opcode & 0x00c0 != 0x00c0
 }
 fn is_divu(opcode: u16) -> bool {
     opcode & 0xf1c0 == 0x80c0
@@ -181,7 +181,9 @@ pub fn decode_info(opcode: u16) -> DecodeInfo {
         0x9000..=0x9fff if is_subx(opcode) => (Alu, "SUBX"),
         0xd000..=0xdfff if is_addx(opcode) => (Alu, "ADDX"),
         0xb000..=0xbfff if is_cmpm(opcode) => (Alu, "CMPM"),
-        0xc100..=0xc1ff if matches!(opcode & 0x01f8, 0x0140 | 0x0148 | 0x0188) => (Alu, "EXG"),
+        0xc000..=0xcfff if matches!(opcode & 0xf1f8, 0xc140 | 0xc148 | 0xc188) => {
+            (Alu, "EXG")
+        }
         0xc000..=0xcfff if is_mulu(opcode) || is_muls(opcode) => (MultiplyDivide, "MUL"),
         0x8000..=0x8fff if is_divu(opcode) || is_divs(opcode) => (MultiplyDivide, "DIV"),
         0x5000..=0x5fff => (Alu, "QUICK/COND"),
@@ -473,6 +475,7 @@ impl Cpu {
         observer: &mut O,
     ) -> Result<u32, CpuError> {
         let instruction_pc = self.pc;
+        bus.set_purpose(BusPurpose::InstructionFetch);
         let opcode = match bus.read16(self.pc) {
             Ok(opcode) => {
                 self.pc = (self.pc + 2) & 0x00ff_ffff;
@@ -505,7 +508,7 @@ impl Cpu {
             opcode,
         });
 
-        let result = match opcode {
+        let result = (|| match opcode {
             0x003c | 0x023c | 0x0a3c => {
                 let immediate = self.fetch16(bus)? as u8 as u16;
                 let ccr = self.sr & 0x001f;
@@ -1121,7 +1124,7 @@ impl Cpu {
                 Ok(34)
             }
             _ => Err(CpuError::UnimplementedOpcode { opcode }),
-        };
+        })();
         match result {
             Err(CpuError::DataAccess { fault, read }) => {
                 let (vector, address) = match fault {
