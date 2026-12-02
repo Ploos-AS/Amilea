@@ -438,6 +438,8 @@ fn external_moveq_qualification() {
     let mut passed = 0;
     let mut failed = 0;
     let mut excluded = 0;
+    let mut exclusion_reasons = BTreeMap::new();
+    let mut failure_reasons = BTreeMap::new();
     for case in cases {
         let name = case.name.clone();
         match adapt_moveq(case) {
@@ -445,16 +447,33 @@ fn external_moveq_qualification() {
                 Ok((_, Outcome::Pass)) => passed += 1,
                 result => {
                     failed += 1;
+                    let reason = match &result {
+                        Ok((_, Outcome::Mismatch { .. })) => "register mismatch",
+                        Ok((_, Outcome::MemoryMismatch { .. })) => "memory mismatch",
+                        Ok((_, Outcome::Unsupported(_))) => "unsupported opcode",
+                        Ok((_, Outcome::ExecutionError(_))) => "execution error",
+                        Err(_) => "invalid fixture",
+                        Ok((_, Outcome::Pass)) => unreachable!(),
+                    };
+                    *failure_reasons.entry(reason).or_insert(0) += 1;
                     eprintln!("FAIL {name}: {result:?}");
                 }
             },
             Err(reason) => {
                 excluded += 1;
                 eprintln!("EXCLUDED {name}: {reason}");
+                *exclusion_reasons.entry(reason).or_insert(0) += 1;
             }
         }
     }
     println!("total={total} passed={passed} failed={failed} excluded={excluded}");
+    for (reason, count) in exclusion_reasons {
+        println!("exclusion: {reason}: {count}");
+    }
+    for (reason, count) in failure_reasons {
+        println!("failure: {reason}: {count}");
+    }
+    assert_eq!(total, passed + failed + excluded);
     assert!(passed > 0, "no reference cases passed");
     assert_eq!(failed, 0, "reference mismatches or execution errors");
 }
