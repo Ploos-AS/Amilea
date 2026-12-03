@@ -369,6 +369,9 @@ struct ReferenceCase {
 enum ReferenceInstruction {
     Moveq,
     Nop,
+    Swap,
+    ExtWord,
+    ExtLong,
 }
 
 impl ReferenceInstruction {
@@ -376,6 +379,9 @@ impl ReferenceInstruction {
         match self {
             Self::Moveq => opcode & 0xf100 == 0x7000,
             Self::Nop => opcode == 0x4e71,
+            Self::Swap => opcode & 0xfff8 == 0x4840,
+            Self::ExtWord => opcode & 0xfff8 == 0x4880,
+            Self::ExtLong => opcode & 0xfff8 == 0x48c0,
         }
     }
 }
@@ -458,6 +464,24 @@ fn external_nop_qualification() {
     run_external("AMILEA_NOP_FIXTURES", ReferenceInstruction::Nop);
 }
 
+#[test]
+#[ignore = "requires decoded external SingleStepTests JSON"]
+fn external_swap_qualification() {
+    run_external("AMILEA_SWAP_FIXTURES", ReferenceInstruction::Swap);
+}
+
+#[test]
+#[ignore = "requires decoded external SingleStepTests JSON"]
+fn external_ext_word_qualification() {
+    run_external("AMILEA_EXT_WORD_FIXTURES", ReferenceInstruction::ExtWord);
+}
+
+#[test]
+#[ignore = "requires decoded external SingleStepTests JSON"]
+fn external_ext_long_qualification() {
+    run_external("AMILEA_EXT_LONG_FIXTURES", ReferenceInstruction::ExtLong);
+}
+
 fn run_external(variable: &str, instruction: ReferenceInstruction) {
     let path = std::env::var(variable).expect("set reference fixture environment variable");
     let json = std::fs::read_to_string(&path).expect("read reference JSON");
@@ -513,4 +537,17 @@ fn reference_instruction_families_are_disjoint() {
     assert!(!ReferenceInstruction::Moveq.accepts(0x4e71));
     assert!(ReferenceInstruction::Nop.accepts(0x4e71));
     assert!(!ReferenceInstruction::Nop.accepts(0x702a));
+}
+
+#[test]
+fn reference_register_family_masks() {
+    for reg in 0..8 {
+        assert!(ReferenceInstruction::Swap.accepts(0x4840 | reg));
+        assert!(ReferenceInstruction::ExtWord.accepts(0x4880 | reg));
+        assert!(ReferenceInstruction::ExtLong.accepts(0x48c0 | reg));
+        assert!(!ReferenceInstruction::ExtWord.accepts(0x48c0 | reg));
+    }
+    assert!(!ReferenceInstruction::Swap.accepts(0x4850));
+    assert!(!ReferenceInstruction::ExtWord.accepts(0x4890));
+    assert!(!ReferenceInstruction::ExtLong.accepts(0x48d0));
 }
