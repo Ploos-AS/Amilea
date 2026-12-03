@@ -365,10 +365,28 @@ struct ReferenceCase {
     length: u32,
 }
 
-fn adapt_moveq(case: ReferenceCase) -> Result<Fixture, String> {
+#[derive(Clone, Copy)]
+enum ReferenceInstruction {
+    Moveq,
+    Nop,
+}
+
+impl ReferenceInstruction {
+    fn accepts(self, opcode: u16) -> bool {
+        match self {
+            Self::Moveq => opcode & 0xf100 == 0x7000,
+            Self::Nop => opcode == 0x4e71,
+        }
+    }
+}
+
+fn adapt_reference(
+    case: ReferenceCase,
+    instruction: ReferenceInstruction,
+) -> Result<Fixture, String> {
     let opcode = case.initial.prefetch[0];
-    if opcode & 0xf100 != 0x7000 {
-        return Err("not MOVEQ".into());
+    if !instruction.accepts(opcode) {
+        return Err("opcode outside selected instruction family".into());
     }
     if case.initial.sr & 0x8000 != 0 {
         return Err("trace mode outside initial qualification scope".into());
@@ -421,7 +439,7 @@ fn reference_moveq_adapter_maps_prefetch_and_stack() {
         "transactions":[["n",4]],"length":4
     }))
     .unwrap();
-    let fixture = adapt_moveq(case).unwrap();
+    let fixture = adapt_reference(case, ReferenceInstruction::Moveq).unwrap();
     assert_eq!(fixture.initial.pc, 256);
     assert_eq!(fixture.expected.pc, 258);
     assert_eq!(fixture.initial.a[7], 8192);
@@ -431,7 +449,17 @@ fn reference_moveq_adapter_maps_prefetch_and_stack() {
 #[test]
 #[ignore = "requires decoded external SingleStepTests JSON"]
 fn external_moveq_qualification() {
-    let path = std::env::var("AMILEA_MOVEQ_FIXTURES").expect("set AMILEA_MOVEQ_FIXTURES");
+    run_external("AMILEA_MOVEQ_FIXTURES", ReferenceInstruction::Moveq);
+}
+
+#[test]
+#[ignore = "requires decoded external SingleStepTests JSON"]
+fn external_nop_qualification() {
+    run_external("AMILEA_NOP_FIXTURES", ReferenceInstruction::Nop);
+}
+
+fn run_external(variable: &str, instruction: ReferenceInstruction) {
+    let path = std::env::var(variable).expect("set reference fixture environment variable");
     let json = std::fs::read_to_string(&path).expect("read reference JSON");
     let cases: Vec<ReferenceCase> = serde_json::from_str(&json).expect("parse reference JSON");
     let total = cases.len();
@@ -442,7 +470,7 @@ fn external_moveq_qualification() {
     let mut failure_reasons = BTreeMap::new();
     for case in cases {
         let name = case.name.clone();
-        match adapt_moveq(case) {
+        match adapt_reference(case, instruction) {
             Ok(fixture) => match execute_fixture(fixture) {
                 Ok((_, Outcome::Pass)) => passed += 1,
                 result => {
@@ -476,4 +504,13 @@ fn external_moveq_qualification() {
     assert_eq!(total, passed + failed + excluded);
     assert!(passed > 0, "no reference cases passed");
     assert_eq!(failed, 0, "reference mismatches or execution errors");
+}
+
+#[test]
+fn reference_instruction_families_are_disjoint() {
+    assert!(ReferenceInstruction::Moveq.accepts(0x702a));
+    assert!(!ReferenceInstruction::Moveq.accepts(0x7100));
+    assert!(!ReferenceInstruction::Moveq.accepts(0x4e71));
+    assert!(ReferenceInstruction::Nop.accepts(0x4e71));
+    assert!(!ReferenceInstruction::Nop.accepts(0x702a));
 }
